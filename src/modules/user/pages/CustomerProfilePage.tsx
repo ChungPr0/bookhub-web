@@ -1,65 +1,87 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { User, Award, Coins, KeyRound, Lock } from 'lucide-react';
-import {
-  useUserProfileQuery,
-  useUpdateProfileMutation,
-  usePointHistoryQuery,
-} from '../hooks/useUserQueries';
+import { User, Award, Coins, KeyRound, LogOut, Lock } from 'lucide-react';
+import { useUserProfileQuery, useUpdateProfileMutation } from '../hooks/useUserQueries';
 import { TierProgressBar } from '../components/TierProgressBar';
+import { PointHistorySection } from '../components/PointHistorySection';
+import { AvatarUploader } from '../components/AvatarUploader';
 import { updateProfileSchema, UpdateProfileFormData } from '../schemas/userSchemas';
 import { evaluatePasswordStrength } from '@/modules/auth/schemas/authSchemas';
 import { authApi } from '@/modules/auth/api/authApi';
+import { useAuthMutations } from '@/modules/auth/hooks/useAuthMutations';
 import { PasswordInputWithStrength } from '@/modules/auth/components/PasswordInputWithStrength';
 import { ConfirmPasswordInput } from '@/modules/auth/components/ConfirmPasswordInput';
 import { tokenManager } from '@/core/http/tokenManager';
+import { PageHeader } from '@/components/common/PageHeader';
 import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
-import { Badge } from '@/components/ui/Badge';
+import { Tabs } from '@/components/ui/Tabs';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { maskPhone } from '@/core/utils/masking';
-import { formatVNDateTime } from '@/core/utils/dateTime';
 import { toast } from 'sonner';
 
+type ProfileTab = 'info' | 'tier' | 'points' | 'password';
+
 export const CustomerProfilePage: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'info' | 'tier' | 'points' | 'password'>('info');
+  const navigate = useNavigate();
+  const [activeTab, setActiveTab] = useState<ProfileTab>('info');
   const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [capsLockOn, setCapsLockOn] = useState(false);
 
   const { data: profile, isLoading } = useUserProfileQuery();
   const updateProfileMutation = useUpdateProfileMutation();
-  const { data: pointsData } = usePointHistoryQuery(0, 10);
+  const { logoutAllMutation } = useAuthMutations();
 
-  // Profile Form
+  const [userAvatarOverride, setUserAvatarOverride] = useState<string | null | undefined>(
+    undefined
+  );
+  const avatarUrl =
+    userAvatarOverride !== undefined ? userAvatarOverride : profile?.avatarUrl || null;
+
   const {
     register: registerProfile,
     handleSubmit: handleSubmitProfile,
+    setValue: setProfileValue,
     formState: { errors: profileErrors },
   } = useForm<UpdateProfileFormData>({
     resolver: zodResolver(updateProfileSchema),
     values: {
       fullName: profile?.fullName || '',
       email: profile?.email || '',
-      gender: profile?.gender || 'MALE',
-      dateOfBirth: profile?.dateOfBirth || '',
+      gender: profile?.gender || 'OTHER',
+      birthday: profile?.birthday || profile?.dateOfBirth || '',
       avatarUrl: profile?.avatarUrl || '',
     },
   });
 
-  const [capsLockOn, setCapsLockOn] = useState(false);
+  const onUpdateProfile = (data: UpdateProfileFormData) => {
+    updateProfileMutation.mutate(
+      {
+        fullName: data.fullName,
+        email: data.email || null,
+        gender: data.gender || 'OTHER',
+        birthday: data.birthday || null,
+        avatarUrl: avatarUrl !== undefined ? avatarUrl : null,
+      },
+      {
+        onSuccess: () => {
+          setUserAvatarOverride(undefined);
+        },
+      }
+    );
+  };
 
-  // Password Form State
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordFieldErrors, setPasswordFieldErrors] = useState<Record<string, string>>({});
 
   const handlePasswordKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    setCapsLockOn(e.getModifierState && e.getModifierState('CapsLock'));
-  };
-
-  const onUpdateProfile = (data: UpdateProfileFormData) => {
-    updateProfileMutation.mutate(data);
+    setCapsLockOn(Boolean(e.getModifierState && e.getModifierState('CapsLock')));
   };
 
   const onChangePassword = async (e: React.FormEvent) => {
@@ -71,7 +93,7 @@ export const CustomerProfilePage: React.FC = () => {
     if (!newPassword.trim()) {
       errors.newPassword = 'Vui lòng nhập mật khẩu mới';
     } else if (!evaluatePasswordStrength(newPassword).isValidBR01) {
-      errors.newPassword = 'Mật khẩu mới chưa đáp ứng đầy đủ tiêu chuẩn BR-01';
+      errors.newPassword = 'Mật khẩu mới cần 8–64 ký tự gồm chữ hoa, chữ thường và số';
     }
     if (newPassword !== confirmPassword) {
       errors.confirmPassword = 'Mật khẩu xác nhận không trùng khớp';
@@ -88,18 +110,35 @@ export const CustomerProfilePage: React.FC = () => {
         newPassword,
       });
       tokenManager.setTokens(res.accessToken, res.refreshToken);
-      toast.success('Đổi mật khẩu thành công!');
+      toast.success('Đổi mật khẩu thành công');
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
     } catch (err: unknown) {
-      const error = err as { code?: string; message?: string };
+      const error = err as {
+        code?: string;
+        message?: string;
+        errors?: Array<{ field?: string; message: string }>;
+      };
       if (error?.code === 'CURRENT_PASSWORD_INCORRECT') {
         setPasswordFieldErrors({ currentPassword: 'Mật khẩu hiện tại không chính xác' });
         toast.error('Mật khẩu hiện tại không chính xác');
       } else if (error?.code === 'PASSWORD_REUSED') {
-        setPasswordFieldErrors({ newPassword: 'Mật khẩu mới không được trùng với mật khẩu hiện tại' });
+        setPasswordFieldErrors({
+          newPassword: 'Mật khẩu mới không được trùng với mật khẩu hiện tại',
+        });
         toast.error('Mật khẩu mới không được trùng với mật khẩu hiện tại');
+      } else if (
+        error?.code === 'VALIDATION_FAILED' &&
+        Array.isArray(error.errors) &&
+        error.errors.length > 0
+      ) {
+        const mapped: Record<string, string> = {};
+        error.errors.forEach((item) => {
+          if (item.field) mapped[item.field] = item.message;
+        });
+        setPasswordFieldErrors(mapped);
+        toast.error(error.errors[0].message || 'Dữ liệu mật khẩu không hợp lệ');
       } else {
         toast.error(error?.message || 'Đổi mật khẩu không thành công');
       }
@@ -109,299 +148,203 @@ export const CustomerProfilePage: React.FC = () => {
   };
 
   if (isLoading) {
-    return <div className="p-8 text-center text-xs text-slate-500">Đang tải thông tin tài khoản...</div>;
+    return (
+      <div className="space-y-5">
+        <div className="space-y-2 pb-4 border-b border-slate-200">
+          <Skeleton className="h-7 w-44" />
+          <Skeleton className="h-4 w-72" />
+        </div>
+        <Skeleton className="h-10 w-full rounded-lg" />
+        <Skeleton className="h-72 w-full rounded-xl" />
+      </div>
+    );
   }
 
-  const pointTransactions = pointsData?.items || [];
-
   return (
-    <div className="max-w-4xl mx-auto space-y-6 pb-16">
-      <div className="pb-4 border-b border-slate-200">
-        <h1 className="text-xl sm:text-2xl font-black text-slate-900">Tài Khoản Của Tôi</h1>
-        <p className="text-xs text-slate-500 mt-1">
-          Quản lý thông tin hồ sơ cá nhân, hạng thành viên và điểm thưởng tích lũy
-        </p>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        title="Hồ sơ cá nhân"
+        description="Quản lý thông tin tài khoản, hạng thành viên và điểm thưởng."
+      />
 
-      {/* Tabs */}
-      <div className="flex gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
-        {[
-          { key: 'info', label: 'Thông tin cá nhân', icon: <User className="w-4 h-4" /> },
-          { key: 'tier', label: 'Hạng thành viên', icon: <Award className="w-4 h-4" /> },
-          { key: 'points', label: 'Lịch sử điểm thưởng', icon: <Coins className="w-4 h-4" /> },
-          { key: 'password', label: 'Đổi mật khẩu', icon: <KeyRound className="w-4 h-4" /> },
-        ].map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            onClick={() => setActiveTab(t.key as typeof activeTab)}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-              activeTab === t.key
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            {t.icon}
-            <span>{t.label}</span>
-          </button>
-        ))}
-      </div>
+      <Tabs<ProfileTab>
+        activeKey={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { key: 'info', label: 'Hồ sơ', icon: <User className="w-4 h-4" /> },
+          { key: 'tier', label: 'Hạng thẻ', icon: <Award className="w-4 h-4" /> },
+          { key: 'points', label: 'Điểm thưởng', icon: <Coins className="w-4 h-4" /> },
+          { key: 'password', label: 'Mật khẩu', icon: <KeyRound className="w-4 h-4" /> },
+        ]}
+      />
 
       {/* Tab 1: Profile Info */}
       {activeTab === 'info' && (
-        <form
-          onSubmit={handleSubmitProfile(onUpdateProfile)}
-          className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-4"
-        >
-          <div className="flex items-center gap-4 pb-4 border-b border-slate-100">
-            <div className="w-16 h-16 rounded-full bg-blue-100 text-blue-700 font-bold text-xl flex items-center justify-center">
-              {profile?.fullName ? profile.fullName.charAt(0).toUpperCase() : 'U'}
-            </div>
-            <div>
-              <h4 className="text-base font-bold text-slate-900">{profile?.fullName}</h4>
-              <p className="text-xs text-slate-500 font-mono">
-                Số điện thoại: {maskPhone(profile?.phone)}
-              </p>
-            </div>
-          </div>
+        <Card className="p-5 sm:p-6">
+          <form onSubmit={handleSubmitProfile(onUpdateProfile)} className="space-y-5" noValidate>
+            <div className="pb-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <AvatarUploader
+                currentAvatarUrl={avatarUrl}
+                fullName={profile?.fullName || ''}
+                tier={profile?.tier || profile?.membershipTier || 'BRONZE'}
+                onAvatarChange={(newUrl) => {
+                  setUserAvatarOverride(newUrl);
+                  setProfileValue('avatarUrl', newUrl, { shouldDirty: true });
+                }}
+                disabled={updateProfileMutation.isPending}
+              />
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input
-              label="Họ và tên"
-              error={profileErrors.fullName?.message}
-              {...registerProfile('fullName')}
-            />
-            <Input
-              label="Email"
-              type="email"
-              error={profileErrors.email?.message}
-              {...registerProfile('email')}
-            />
-            <Select
-              label="Giới tính"
-              options={[
-                { label: 'Nam', value: 'MALE' },
-                { label: 'Nữ', value: 'FEMALE' },
-                { label: 'Khác', value: 'OTHER' },
-              ]}
-              {...registerProfile('gender')}
-            />
-            <Input
-              label="Ngày sinh"
-              type="date"
-              error={profileErrors.dateOfBirth?.message}
-              {...registerProfile('dateOfBirth')}
-            />
-          </div>
+              <div className="text-xs text-slate-500 sm:text-right">
+                <span>Số điện thoại: </span>
+                <strong className="text-slate-900 font-mono font-semibold">
+                  {maskPhone(profile?.phone)}
+                </strong>
+              </div>
+            </div>
 
-          <div className="flex justify-end pt-2">
-            <Button
-              type="submit"
-              size="md"
-              isLoading={updateProfileMutation.isPending}
-            >
-              Lưu thay đổi
-            </Button>
-          </div>
-        </form>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Input
+                label="Họ và tên"
+                required
+                error={profileErrors.fullName?.message}
+                {...registerProfile('fullName')}
+              />
+
+              <Input
+                label="Email"
+                type="email"
+                placeholder="name@example.com"
+                error={profileErrors.email?.message}
+                {...registerProfile('email')}
+              />
+
+              <Select
+                label="Giới tính"
+                options={[
+                  { label: 'Nam', value: 'MALE' },
+                  { label: 'Nữ', value: 'FEMALE' },
+                  { label: 'Khác', value: 'OTHER' },
+                ]}
+                {...registerProfile('gender')}
+              />
+
+              <Input
+                label="Ngày sinh"
+                type="date"
+                error={profileErrors.birthday?.message}
+                {...registerProfile('birthday')}
+              />
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <Button type="submit" isLoading={updateProfileMutation.isPending}>
+                Lưu thay đổi
+              </Button>
+            </div>
+          </form>
+        </Card>
       )}
 
-      {/* Tab 2: Tier Progression */}
+      {/* Tab 2: Tier */}
       {activeTab === 'tier' && profile && (
-        <div className="space-y-6">
-          <TierProgressBar
-            tier={profile.membershipTier}
-            progressPercent={profile.tierProgressPercent}
-            totalSpent={profile.totalSpent}
-            pointsToNextTier={profile.pointsToNextTier}
-          />
-
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-3">
-            <h4 className="text-sm font-bold text-slate-900">Quyền lợi thành viên BookHub</h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-600">
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-                <span className="font-bold text-slate-800 block mb-1">🎁 Tích lũy điểm thưởng</span>
-                <p>Tích lũy 1% giá trị đơn hàng thành điểm để trừ tiền cho các đơn mua tiếp theo.</p>
-              </div>
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-                <span className="font-bold text-slate-800 block mb-1">🚚 Miễn phí vận chuyển</span>
-                <p>Hạng Vàng &amp; Bạch Kim được hưởng voucher miễn phí giao hàng hàng tháng.</p>
-              </div>
-            </div>
-          </div>
-        </div>
+        <TierProgressBar
+          tier={profile.tier || profile.membershipTier || 'BRONZE'}
+          progressPercent={
+            profile.tierProgress?.progressPercent ?? profile.tierProgressPercent ?? 0
+          }
+          totalSpent={profile.totalSpent ?? 0}
+          pointsToNextTier={
+            profile.tierProgress?.amountToNextTier ?? profile.pointsToNextTier ?? 0
+          }
+          nextTier={profile.tierProgress?.nextTier}
+          nextTierThreshold={profile.tierProgress?.nextTierThreshold}
+        />
       )}
 
       {/* Tab 3: Points History */}
-      {activeTab === 'points' && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
-          <div className="p-4 bg-amber-50/50 border-b border-amber-100 flex items-center justify-between">
-            <div className="flex items-center gap-2 text-amber-800">
-              <Coins className="w-5 h-5 text-amber-500" />
-              <span className="font-bold text-sm">Điểm tích lũy hiện có:</span>
-            </div>
-            <span className="text-lg font-black text-amber-600">
-              {profile?.currentPoints || 0} điểm
-            </span>
-          </div>
-
-          {pointTransactions.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-400">
-              Chưa có lịch sử biến động điểm thưởng
-            </div>
-          ) : (
-            <table className="w-full text-left text-xs text-slate-600">
-              <thead className="bg-slate-50 font-bold border-b border-slate-200 uppercase text-slate-700">
-                <tr>
-                  <th className="py-3 px-4">Thời gian</th>
-                  <th className="py-3 px-4">Mô tả</th>
-                  <th className="py-3 px-4 text-right">Biến động</th>
-                  <th className="py-3 px-4 text-right">Số dư sau</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {pointTransactions.map((tx) => (
-                  <tr key={tx.id}>
-                    <td className="py-3 px-4">{formatVNDateTime(tx.createdAt)}</td>
-                    <td className="py-3 px-4">{tx.description}</td>
-                    <td className="py-3 px-4 text-right font-bold">
-                      <Badge variant={tx.amount > 0 ? 'success' : 'destructive'} size="sm">
-                        {tx.amount > 0 ? `+${tx.amount}` : tx.amount}
-                      </Badge>
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono font-semibold">
-                      {tx.balanceAfter}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      )}
+      {activeTab === 'points' && <PointHistorySection />}
 
       {/* Tab 4: Change Password */}
       {activeTab === 'password' && (
-        <form
-          onSubmit={onChangePassword}
-          className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-2xs space-y-4 max-w-lg"
-          noValidate
-        >
-          {/* Mật khẩu hiện tại */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label htmlFor="profile-current-password" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Mật khẩu hiện tại <span className="text-rose-500">*</span>
-              </label>
-              {capsLockOn && (
-                <span className="text-[10px] font-semibold text-amber-600 bg-amber-50 dark:bg-amber-950 px-1.5 py-0.5 rounded">
-                  Bật Caps Lock
-                </span>
-              )}
-            </div>
-            <div className="relative flex items-center">
-              <div className="absolute left-3.5 text-slate-400 pointer-events-none">
-                <Lock className="w-4 h-4" />
+        <div className="max-w-lg space-y-4">
+          <Card className="p-5 sm:p-6">
+            <form onSubmit={onChangePassword} className="space-y-4" noValidate>
+              <div className="pb-3 border-b border-slate-100">
+                <h3 className="text-base font-bold text-slate-900">Đổi mật khẩu</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Tối thiểu 8 ký tự gồm chữ hoa, chữ thường và chữ số.
+                </p>
               </div>
-              <input
+
+              <Input
                 id="profile-current-password"
+                label="Mật khẩu hiện tại"
                 type="password"
+                required
+                leftIcon={<Lock className="w-4 h-4" />}
                 value={currentPassword}
-                onChange={(e) => {
-                  setCurrentPassword(e.target.value);
-                  if (passwordFieldErrors.currentPassword) {
-                    setPasswordFieldErrors((prev) => {
-                      const updated = { ...prev };
-                      delete updated.currentPassword;
-                      return updated;
-                    });
-                  }
-                }}
+                onChange={(e) => setCurrentPassword(e.target.value)}
                 onKeyDown={handlePasswordKeyDown}
-                onKeyUp={handlePasswordKeyDown}
                 placeholder="Nhập mật khẩu hiện tại"
-                disabled={isChangingPassword}
+                error={passwordFieldErrors.currentPassword}
                 autoComplete="current-password"
-                className={`w-full h-10 pl-10 pr-3.5 text-xs sm:text-sm rounded-xl border bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 transition-colors focus:outline-hidden focus:ring-1 focus:ring-slate-950 focus:border-slate-950 dark:focus:ring-slate-100 dark:focus:border-slate-100 disabled:opacity-50 disabled:bg-slate-50 dark:disabled:bg-slate-800 ${
-                  passwordFieldErrors.currentPassword
-                    ? 'border-rose-300 bg-rose-50/30 dark:border-rose-800'
-                    : 'border-slate-200 hover:border-slate-300 dark:border-slate-800'
-                }`}
               />
-            </div>
-            {passwordFieldErrors.currentPassword && (
-              <p className="text-xs text-rose-500 font-medium mt-1">
-                {passwordFieldErrors.currentPassword}
+
+              <PasswordInputWithStrength
+                id="profile-new-password"
+                label="Mật khẩu mới"
+                value={newPassword}
+                onChange={setNewPassword}
+                error={passwordFieldErrors.newPassword}
+                capsLockOn={capsLockOn}
+                onKeyDown={handlePasswordKeyDown}
+                placeholder="Nhập mật khẩu mới"
+                required
+              />
+
+              <ConfirmPasswordInput
+                id="profile-confirm-password"
+                label="Xác nhận mật khẩu"
+                value={confirmPassword}
+                targetPassword={newPassword}
+                onChange={setConfirmPassword}
+                error={passwordFieldErrors.confirmPassword}
+                capsLockOn={capsLockOn}
+                onKeyDown={handlePasswordKeyDown}
+                placeholder="Nhập lại mật khẩu mới"
+                required
+              />
+
+              <Button type="submit" className="w-full" isLoading={isChangingPassword}>
+                Cập nhật mật khẩu
+              </Button>
+            </form>
+          </Card>
+
+          <Card className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="min-w-0">
+              <h4 className="text-sm font-bold text-slate-900">Phiên đăng nhập</h4>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Đăng xuất khỏi tất cả thiết bị đang đăng nhập.
               </p>
-            )}
-          </div>
-
-          {/* Mật khẩu mới chuẩn BR-01 với Thanh đo độ mạnh & Checklist */}
-          <PasswordInputWithStrength
-            id="profile-new-password"
-            label="Mật khẩu mới"
-            value={newPassword}
-            onChange={(val) => {
-              setNewPassword(val);
-              if (passwordFieldErrors.newPassword) {
-                setPasswordFieldErrors((prev) => {
-                  const updated = { ...prev };
-                  delete updated.newPassword;
-                  return updated;
-                });
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              className="text-rose-600 border-rose-200 hover:bg-rose-50 shrink-0"
+              leftIcon={<LogOut className="w-4 h-4" />}
+              isLoading={logoutAllMutation.isPending}
+              onClick={() =>
+                logoutAllMutation.mutate(undefined, {
+                  onSettled: () => navigate('/'),
+                })
               }
-            }}
-            placeholder="Nhập mật khẩu mới (8–64 ký tự)"
-            disabled={isChangingPassword}
-            error={passwordFieldErrors.newPassword}
-            required
-            autoComplete="new-password"
-            onKeyDown={handlePasswordKeyDown}
-            capsLockOn={capsLockOn}
-          />
-
-          {/* Xác nhận mật khẩu mới */}
-          <ConfirmPasswordInput
-            id="profile-confirm-password"
-            label="Xác nhận mật khẩu mới"
-            value={confirmPassword}
-            targetPassword={newPassword}
-            onChange={(val) => {
-              setConfirmPassword(val);
-              if (passwordFieldErrors.confirmPassword) {
-                setPasswordFieldErrors((prev) => {
-                  const updated = { ...prev };
-                  delete updated.confirmPassword;
-                  return updated;
-                });
-              }
-            }}
-            placeholder="Nhập lại mật khẩu mới"
-            disabled={isChangingPassword}
-            error={passwordFieldErrors.confirmPassword}
-            required
-            autoComplete="new-password"
-            onKeyDown={handlePasswordKeyDown}
-            capsLockOn={capsLockOn}
-          />
-
-          <Button
-            type="submit"
-            size="md"
-            isLoading={isChangingPassword}
-            disabled={
-              isChangingPassword ||
-              !newPassword ||
-              !evaluatePasswordStrength(newPassword).isValidBR01 ||
-              newPassword !== confirmPassword
-            }
-            className="w-full sm:w-auto h-10 px-6 rounded-xl font-semibold text-sm transition-all cursor-pointer bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-slate-200 dark:text-slate-900 text-white shadow-sm"
-          >
-            {isChangingPassword ? 'Đang xử lý' : 'Đổi mật khẩu'}
-          </Button>
-        </form>
+            >
+              Đăng xuất tất cả
+            </Button>
+          </Card>
+        </div>
       )}
     </div>
   );
 };
-

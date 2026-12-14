@@ -1,42 +1,96 @@
 import React, { useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
-  ArrowLeft,
   MapPin,
   CreditCard,
   XCircle,
   CheckCircle,
   RotateCcw,
   ShoppingBag,
+  Truck,
+  Star,
+  Clock,
 } from 'lucide-react';
 import {
   useOrderDetailQuery,
   useCancelOrderMutation,
-  useConfirmDeliveryMutation,
+  useConfirmReceivedMutation,
   useRetryPaymentMutation,
   useReorderMutation,
+  useShippingTrackingQuery,
 } from '../hooks/useOrderQueries';
+import { OrderItemDto } from '../types/order.types';
 import { OrderTimeline } from '../components/OrderTimeline';
+import { WriteReviewModal } from '@/modules/catalog/components/WriteReviewModal';
 import { formatVND } from '@/core/utils/currency';
+import { formatVNDateTime } from '@/core/utils/dateTime';
 import { maskPhone } from '@/core/utils/masking';
 import { Button } from '@/components/ui/Button';
-import { Badge } from '@/components/ui/Badge';
-import { ConfirmModal } from '@/components/common/ConfirmModal';
+import { Card } from '@/components/ui/Card';
+import { Textarea } from '@/components/ui/Textarea';
+import { Alert } from '@/components/ui/Alert';
+import { Modal } from '@/components/ui/Modal';
+import { Skeleton } from '@/components/ui/Skeleton';
+import { PageHeader } from '@/components/common/PageHeader';
+import { StatusBadge } from '@/components/common/StatusBadge';
 import { EmptyState } from '@/components/common/EmptyState';
 
+const FALLBACK_IMAGE = 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=100';
+
+const CANCEL_REASONS: Array<{ value: string; label: string }> = [
+  { value: 'CHANGE_OF_MIND', label: 'Thay đổi ý định mua hàng' },
+  { value: 'WRONG_ADDRESS', label: 'Muốn đổi địa chỉ / SĐT nhận hàng' },
+  { value: 'FOUND_CHEAPER', label: 'Tìm thấy giá hoặc ưu đãi tốt hơn' },
+  { value: 'ORDERED_BY_MISTAKE', label: 'Đặt nhầm sản phẩm hoặc số lượng' },
+  { value: 'OTHER', label: 'Lý do khác' },
+];
+
+const CANCEL_REASON_LABELS: Record<string, string> = {
+  CHANGE_OF_MIND: 'Thay đổi ý định mua hàng',
+  WRONG_ADDRESS: 'Muốn đổi địa chỉ / SĐT nhận hàng',
+  FOUND_CHEAPER: 'Tìm thấy giá hoặc ưu đãi tốt hơn',
+  ORDERED_BY_MISTAKE: 'Đặt nhầm sản phẩm hoặc số lượng',
+  OUT_OF_STOCK: 'Hết hàng trong kho',
+  CUSTOMER_REQUEST: 'Theo yêu cầu khách hàng',
+  UNREACHABLE_CUSTOMER: 'Không liên hệ được khách hàng',
+  DELIVERY_FAILED: 'Giao hàng thất bại',
+  SUSPECTED_FRAUD: 'Nghi ngờ gian lận',
+  PAYMENT_TIMEOUT: 'Quá hạn thanh toán',
+  OTHER: 'Lý do khác',
+};
+
 export const OrderDetailPage: React.FC = () => {
-  const { orderCode } = useParams<{ orderCode: string }>();
+  const { orderCode = '' } = useParams<{ orderCode: string }>();
+  const navigate = useNavigate();
+
   const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
+  const [selectedCancelReason, setSelectedCancelReason] = useState(CANCEL_REASONS[0].value);
+  const [cancelReasonNote, setCancelReasonNote] = useState('');
+  const [reviewingItem, setReviewingItem] = useState<OrderItemDto | null>(null);
 
-  const { data: order, isLoading, isError } = useOrderDetailQuery(orderCode || '');
+  const { data: order, isLoading, isError } = useOrderDetailQuery(orderCode);
+  const { data: tracking } = useShippingTrackingQuery(orderCode);
 
-  const cancelMutation = useCancelOrderMutation(orderCode || '');
-  const confirmDeliveryMutation = useConfirmDeliveryMutation(orderCode || '');
-  const retryPaymentMutation = useRetryPaymentMutation(orderCode || '');
+  const cancelMutation = useCancelOrderMutation(orderCode);
+  const confirmReceivedMutation = useConfirmReceivedMutation(orderCode);
+  const retryPaymentMutation = useRetryPaymentMutation(orderCode);
   const reorderMutation = useReorderMutation();
 
   if (isLoading) {
-    return <div className="p-8 text-center text-xs text-slate-500">Đang tải chi tiết đơn hàng...</div>;
+    return (
+      <div className="space-y-5">
+        <div className="space-y-2 pb-4 border-b border-slate-200">
+          <Skeleton className="h-4 w-32" />
+          <Skeleton className="h-8 w-64" />
+        </div>
+        <Skeleton className="h-36 w-full rounded-xl" />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <Skeleton className="h-32 w-full rounded-xl" />
+          <Skeleton className="h-32 w-full rounded-xl" />
+        </div>
+        <Skeleton className="h-64 w-full rounded-xl" />
+      </div>
+    );
   }
 
   if (isError || !order) {
@@ -45,189 +99,367 @@ export const OrderDetailPage: React.FC = () => {
         title="Không tìm thấy đơn hàng"
         description="Đơn hàng không tồn tại hoặc bạn không có quyền truy cập."
         actionLabel="Quay lại danh sách đơn"
-        onAction={() => (window.location.href = '/me/orders')}
+        onAction={() => navigate('/me/orders')}
       />
     );
   }
 
   const allowedActions = order.allowedActions || [];
 
+  const handleConfirmCancel = () => {
+    cancelMutation.mutate(
+      {
+        reason: selectedCancelReason,
+        reasonNote: cancelReasonNote.trim() || undefined,
+      },
+      {
+        onSuccess: () => {
+          setIsCancelModalOpen(false);
+          setCancelReasonNote('');
+        },
+      }
+    );
+  };
+
+  const handleReorder = () => {
+    reorderMutation.mutate(order.orderCode, {
+      onSuccess: (report) => {
+        if (report.totalAdded > 0) {
+          navigate('/cart');
+        }
+      },
+    });
+  };
+
   return (
-    <div className="max-w-4xl mx-auto space-y-6 pb-16">
+    <div className="space-y-5">
       {/* Top Header */}
-      <div className="flex items-center justify-between pb-4 border-b border-slate-200">
-        <div>
-          <Link
-            to="/me/orders"
-            className="text-xs text-slate-500 hover:text-blue-600 flex items-center gap-1 mb-1"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" /> Quay lại danh sách
-          </Link>
-          <div className="flex items-center gap-3">
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900 font-mono">
-              #{order.orderCode}
-            </h1>
-            <Badge variant="info">{order.status}</Badge>
+      <PageHeader
+        title={`Đơn hàng #${order.orderCode}`}
+        description={`Đặt lúc ${formatVNDateTime(order.createdAt)}`}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge domain="order" status={order.status} size="md" />
+            {allowedActions.includes('CANCEL') && (
+              <Button
+                variant="destructive"
+                onClick={() => setIsCancelModalOpen(true)}
+                leftIcon={<XCircle className="w-4 h-4" />}
+              >
+                Hủy đơn
+              </Button>
+            )}
+
+            {allowedActions.includes('CONFIRM_RECEIVED') && (
+              <Button
+                variant="primary"
+                onClick={() => confirmReceivedMutation.mutate()}
+                isLoading={confirmReceivedMutation.isPending}
+                leftIcon={<CheckCircle className="w-4 h-4" />}
+              >
+                Đã nhận hàng
+              </Button>
+            )}
+
+            {allowedActions.includes('PAY') && (
+              <Button
+                variant="primary"
+                onClick={() => retryPaymentMutation.mutate(undefined)}
+                isLoading={retryPaymentMutation.isPending}
+                leftIcon={<RotateCcw className="w-4 h-4" />}
+              >
+                Thanh toán lại
+              </Button>
+            )}
+
+            {allowedActions.includes('REVIEW') && (
+              <Link to="/me/reviews">
+                <Button
+                  variant="outline"
+                  leftIcon={<Star className="w-4 h-4 text-amber-500" />}
+                >
+                  Đánh giá
+                </Button>
+              </Link>
+            )}
+
+            {allowedActions.includes('REORDER') && (
+              <Button
+                variant="outline"
+                onClick={handleReorder}
+                isLoading={reorderMutation.isPending}
+                leftIcon={<ShoppingBag className="w-4 h-4" />}
+              >
+                Mua lại
+              </Button>
+            )}
           </div>
-        </div>
+        }
+      />
 
-        {/* Dynamic Action Buttons */}
-        <div className="flex items-center gap-2">
-          {allowedActions.includes('CANCEL') && (
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={() => setIsCancelModalOpen(true)}
-              leftIcon={<XCircle className="w-4 h-4" />}
-            >
-              Hủy đơn hàng
-            </Button>
+      {/* Order Timeline Card */}
+      <Card className="p-5">
+        <h3 className="text-sm font-bold text-slate-900 mb-3">Tiến trình đơn hàng</h3>
+        <OrderTimeline events={order.timeline || []} currentStatus={order.status} />
+        {order.cancelReason && (
+          <Alert variant="error" className="mt-4">
+            <span className="font-bold">Lý do hủy đơn:</span>{' '}
+            {CANCEL_REASON_LABELS[order.cancelReason] || order.cancelReason}
+          </Alert>
+        )}
+      </Card>
+
+      {/* Shipping Tracking Card */}
+      {tracking && (
+        <Card className="p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div className="flex items-center gap-2 font-bold text-slate-900 text-sm">
+              <Truck className="w-4 h-4 text-blue-600" /> Hành trình vận chuyển
+            </div>
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+              <span className="font-semibold text-slate-700">{tracking.carrier}</span>
+              {tracking.trackingNumber && (
+                <>
+                  <span>•</span>
+                  <span className="font-mono text-slate-600">{tracking.trackingNumber}</span>
+                </>
+              )}
+            </div>
+          </div>
+
+          {tracking.events && tracking.events.length > 0 ? (
+            <ol className="relative border-l-2 border-slate-200 ml-2 space-y-4">
+              {tracking.events.map((ev, idx) => (
+                <li key={`${ev.status}-${idx}`} className="ml-4 relative">
+                  <span
+                    className={`absolute -left-[23px] top-1 w-3 h-3 rounded-full border-2 border-white ${
+                      idx === 0 ? 'bg-blue-600' : 'bg-slate-300'
+                    }`}
+                  />
+                  <div className="text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-slate-800">{ev.title}</span>
+                      <span className="text-2xs text-slate-400">
+                        {formatVNDateTime(ev.timestamp)}
+                      </span>
+                    </div>
+                    {ev.description && (
+                      <p className="text-2xs text-slate-500 mt-0.5">{ev.description}</p>
+                    )}
+                    {ev.location && (
+                      <p className="text-3xs text-slate-400 mt-0.5">{ev.location}</p>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="text-xs text-slate-500">
+              Đơn hàng đang được chuẩn bị để bàn giao cho đơn vị vận chuyển.
+            </p>
           )}
-
-          {allowedActions.includes('CONFIRM_DELIVERY') && (
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => confirmDeliveryMutation.mutate()}
-              isLoading={confirmDeliveryMutation.isPending}
-              leftIcon={<CheckCircle className="w-4 h-4" />}
-            >
-              Đã nhận được hàng
-            </Button>
-          )}
-
-          {allowedActions.includes('RETRY_PAYMENT') && (
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => retryPaymentMutation.mutate()}
-              isLoading={retryPaymentMutation.isPending}
-              leftIcon={<RotateCcw className="w-4 h-4" />}
-            >
-              Thanh toán lại
-            </Button>
-          )}
-
-          {allowedActions.includes('REORDER') && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => reorderMutation.mutate(order.orderCode)}
-              isLoading={reorderMutation.isPending}
-              leftIcon={<ShoppingBag className="w-4 h-4" />}
-            >
-              Mua lại
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {/* Timeline Card */}
-      {order.timeline && order.timeline.length > 0 && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs">
-          <h3 className="text-sm font-bold text-slate-900 mb-2">Tiến trình đơn hàng</h3>
-          <OrderTimeline steps={order.timeline} />
-        </div>
+        </Card>
       )}
 
       {/* Recipient & Payment info */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-2 text-xs">
-          <div className="flex items-center gap-2 font-bold text-slate-900 text-sm border-b border-slate-100 pb-2">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <Card className="p-5 space-y-2.5 text-xs">
+          <div className="flex items-center gap-2 font-bold text-slate-900 text-sm border-b border-slate-100 pb-2.5">
             <MapPin className="w-4 h-4 text-blue-600" /> Thông tin giao hàng
           </div>
           <p className="font-bold text-slate-800">
-            {order.recipientName} ({maskPhone(order.recipientPhone)})
+            {order.receiver.name}{' '}
+            <span className="font-mono font-normal text-slate-500">
+              ({maskPhone(order.receiver.phone)})
+            </span>
           </p>
-          <p className="text-slate-600">{order.shippingAddress}</p>
-          {order.customerNote && (
-            <p className="text-3xs text-slate-400 italic">Ghi chú: {order.customerNote}</p>
+          <p className="text-slate-600 leading-relaxed">{order.receiver.address}</p>
+          {order.note && (
+            <p className="text-2xs text-slate-400 italic">Ghi chú: {order.note}</p>
           )}
-        </div>
+        </Card>
 
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-2 text-xs">
-          <div className="flex items-center gap-2 font-bold text-slate-900 text-sm border-b border-slate-100 pb-2">
-            <CreditCard className="w-4 h-4 text-emerald-600" /> Hình thức thanh toán
+        <Card className="p-5 space-y-2.5 text-xs">
+          <div className="flex items-center gap-2 font-bold text-slate-900 text-sm border-b border-slate-100 pb-2.5">
+            <CreditCard className="w-4 h-4 text-blue-600" /> Hình thức thanh toán
           </div>
           <p className="font-bold text-slate-800">
-            Phương thức: {order.paymentMethod}
+            {order.paymentMethod?.name || 'Thanh toán khi nhận hàng'}
           </p>
-          <p className="text-slate-600">
-            Trạng thái thanh toán: <Badge size="sm">{order.paymentStatus}</Badge>
-          </p>
-        </div>
+          <div className="text-slate-600 flex items-center gap-2">
+            <span>Trạng thái:</span>
+            <StatusBadge domain="payment" status={order.paymentStatus} />
+          </div>
+          {order.paymentStatus === 'UNPAID' && order.paymentExpiresAt && (
+            <p className="text-2xs text-amber-600 flex items-center gap-1 pt-1">
+              <Clock className="w-3.5 h-3.5" />
+              Hạn thanh toán: {formatVNDateTime(order.paymentExpiresAt)}
+            </p>
+          )}
+        </Card>
       </div>
 
-      {/* Items list */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-4">
+      {/* Items list & Pricing Breakdown */}
+      <Card className="p-5 space-y-4">
         <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-3">
-          Kiện hàng ({order.items.length} món)
+          Kiện hàng ({order.items.length} đầu sách)
         </h3>
         <div className="divide-y divide-slate-100">
-          {order.items.map((item, idx) => (
-            <div key={idx} className="flex items-center justify-between py-3 text-xs">
-              <div className="flex items-center gap-3">
+          {order.items.map((item) => (
+            <div key={item.id} className="flex items-center justify-between gap-4 py-3.5 text-xs">
+              <div className="flex items-center gap-3.5 min-w-0">
                 <img
-                  src={item.primaryImageUrl || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=100'}
+                  src={item.thumbnailUrl || FALLBACK_IMAGE}
                   alt={item.title}
-                  className="w-10 h-14 object-cover rounded-md border border-slate-200"
+                  className="w-11 h-16 object-cover rounded-lg border border-slate-200 shrink-0 bg-slate-50"
                 />
-                <div>
-                  <h5 className="font-bold text-slate-800">{item.title}</h5>
-                  <p className="text-2xs text-slate-400">
-                    Số lượng: {item.quantity} x {formatVND(item.unitPrice)}
+                <div className="min-w-0 space-y-0.5">
+                  {item.slug ? (
+                    <Link
+                      to={`/books/${item.slug}`}
+                      className="font-bold text-slate-800 hover:text-blue-600 line-clamp-1 transition-colors"
+                    >
+                      {item.title}
+                    </Link>
+                  ) : (
+                    <h5 className="font-bold text-slate-800 line-clamp-1">{item.title}</h5>
+                  )}
+                  <p className="text-2xs text-slate-500 tabular-nums">
+                    Số lượng: <strong className="text-slate-700">{item.quantity}</strong> ×{' '}
+                    {formatVND(item.unitPrice)}
                   </p>
+                  {item.isbn && (
+                    <p className="text-3xs text-slate-400 font-mono">ISBN: {item.isbn}</p>
+                  )}
                 </div>
               </div>
-              <span className="font-bold text-slate-900">{formatVND(item.totalPrice)}</span>
+              <div className="flex items-center gap-3 shrink-0">
+                {order.status === 'COMPLETED' && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setReviewingItem(item)}
+                    leftIcon={<Star className="w-3.5 h-3.5 text-amber-500" />}
+                  >
+                    Đánh giá
+                  </Button>
+                )}
+                <span className="font-bold text-slate-900 tabular-nums">
+                  {formatVND(item.lineTotal)}
+                </span>
+              </div>
             </div>
           ))}
         </div>
 
-        {/* Breakdown */}
+        {/* Pricing Breakdown */}
         <div className="pt-4 border-t border-slate-100 space-y-2 text-xs">
           <div className="flex justify-between text-slate-600">
             <span>Tiền hàng:</span>
-            <span>{formatVND(order.subtotal)}</span>
+            <span className="font-medium text-slate-900 tabular-nums">
+              {formatVND(order.pricing.subtotal)}
+            </span>
           </div>
           <div className="flex justify-between text-slate-600">
             <span>Phí vận chuyển:</span>
-            <span>{formatVND(order.shippingFee)}</span>
+            <span className="font-medium text-slate-900 tabular-nums">
+              {order.pricing.shippingFee === 0 ? (
+                <span className="text-emerald-600">Miễn phí</span>
+              ) : (
+                formatVND(order.pricing.shippingFee)
+              )}
+            </span>
           </div>
-          {order.discountAmount > 0 && (
+          {order.pricing.voucherDiscount > 0 && (
             <div className="flex justify-between text-emerald-600 font-semibold">
-              <span>Giảm giá voucher:</span>
-              <span>-{formatVND(order.discountAmount)}</span>
+              <span>
+                Giảm giá voucher{order.pricing.voucherCode ? ` (${order.pricing.voucherCode})` : ''}:
+              </span>
+              <span className="tabular-nums">-{formatVND(order.pricing.voucherDiscount)}</span>
             </div>
           )}
-          {order.pointsDiscount > 0 && (
-            <div className="flex justify-between text-amber-600 font-semibold">
-              <span>Giảm giá điểm thưởng:</span>
-              <span>-{formatVND(order.pointsDiscount)}</span>
+          {order.pricing.pointsDiscount > 0 && (
+            <div className="flex justify-between text-amber-700 font-semibold">
+              <span>Giảm giá điểm thưởng ({order.pricing.pointsUsed} điểm):</span>
+              <span className="tabular-nums">-{formatVND(order.pricing.pointsDiscount)}</span>
             </div>
           )}
-          <div className="flex justify-between text-sm font-black text-blue-600 pt-2 border-t border-slate-100">
-            <span>Tổng thanh toán:</span>
-            <span>{formatVND(order.finalAmount)}</span>
+          <div className="flex justify-between items-baseline text-sm font-black text-blue-600 pt-3 border-t border-slate-100">
+            <span className="text-slate-900">Tổng thanh toán:</span>
+            <span className="text-lg tabular-nums">{formatVND(order.pricing.finalAmount)}</span>
           </div>
         </div>
-      </div>
+      </Card>
 
-      {/* Cancel Order Confirm Modal */}
-      <ConfirmModal
+      {/* Cancel Order Modal */}
+      <Modal
         isOpen={isCancelModalOpen}
         onClose={() => setIsCancelModalOpen(false)}
-        onConfirm={() => {
-          cancelMutation.mutate('Người mua thay đổi ý định');
-          setIsCancelModalOpen(false);
-        }}
-        title="Xác nhận hủy đơn hàng"
-        description="Bạn có chắc chắn muốn hủy đơn hàng này không? Hành động này không thể hoàn tác."
-        variant="destructive"
-        confirmLabel="Hủy đơn hàng"
-        isLoading={cancelMutation.isPending}
-      />
+        title="Xác nhận hủy đơn"
+      >
+        <div className="space-y-4 text-xs">
+          <p className="text-slate-600">
+            Vui lòng chọn lý do hủy đơn hàng{' '}
+            <span className="font-mono font-bold text-slate-900">#{order.orderCode}</span>. Hành
+            động này không thể hoàn tác.
+          </p>
+
+          <div className="space-y-2">
+            {CANCEL_REASONS.map((reason) => (
+              <label
+                key={reason.value}
+                className={`flex items-center gap-2.5 p-2.5 rounded-lg border cursor-pointer transition-colors duration-150 ${
+                  selectedCancelReason === reason.value
+                    ? 'border-blue-600 bg-blue-50/40 text-slate-900 font-semibold'
+                    : 'border-slate-200 hover:border-slate-300 text-slate-700'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="cancelReason"
+                  checked={selectedCancelReason === reason.value}
+                  onChange={() => setSelectedCancelReason(reason.value)}
+                  className="accent-blue-600"
+                />
+                <span>{reason.label}</span>
+              </label>
+            ))}
+          </div>
+
+          <Textarea
+            label="Ghi chú thêm (tùy chọn)"
+            rows={2}
+            value={cancelReasonNote}
+            onChange={(e) => setCancelReasonNote(e.target.value)}
+            placeholder="Nhập chi tiết lý do hủy..."
+          />
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+            <Button variant="outline" onClick={() => setIsCancelModalOpen(false)}>
+              Đóng
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={handleConfirmCancel}
+              isLoading={cancelMutation.isPending}
+            >
+              Xác nhận hủy
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Write Review Modal from Completed Order (REV-03) */}
+      {reviewingItem && (
+        <WriteReviewModal
+          isOpen={Boolean(reviewingItem)}
+          onClose={() => setReviewingItem(null)}
+          bookId={reviewingItem.bookId}
+          bookSlug={reviewingItem.slug || undefined}
+          bookTitle={reviewingItem.title}
+          orderCode={order.orderCode}
+        />
+      )}
     </div>
   );
 };
-

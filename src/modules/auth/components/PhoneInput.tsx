@@ -30,22 +30,18 @@ export const PhoneInput = React.forwardRef<HTMLInputElement, PhoneInputProps>(
       <div className="w-full">
         <div
           className={cn(
-            'relative flex items-center h-10 rounded-xl border bg-white dark:bg-slate-900 transition-colors focus-within:ring-1 focus-within:ring-slate-950 focus-within:border-slate-950 dark:focus-within:ring-slate-100 dark:focus-within:border-slate-100',
+            'relative flex items-center h-10 rounded-lg border bg-white transition-colors duration-150 focus-within:ring-2',
             error
-              ? 'border-rose-300 bg-rose-50/30 dark:border-rose-800 dark:bg-rose-950/20'
-              : 'border-slate-200 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700',
-            disabled && 'opacity-50 bg-slate-50 dark:bg-slate-800 pointer-events-none',
+              ? 'border-rose-300 focus-within:border-rose-500 focus-within:ring-rose-500/15'
+              : 'border-slate-200 hover:border-slate-300 focus-within:border-blue-600 focus-within:ring-blue-600/15',
+            disabled && 'bg-slate-50 text-slate-400 pointer-events-none',
             className
           )}
         >
-          {/* Prefix +84 seamlessly integrated with identical font and height */}
-          <div className="flex items-center px-3.5 h-full border-r border-slate-200 dark:border-slate-800 select-none shrink-0">
-            <span className="text-sm font-medium text-slate-900 dark:text-slate-100">
-              +84
-            </span>
+          <div className="flex items-center px-3 h-full border-r border-slate-200 select-none shrink-0 bg-slate-50 rounded-l-lg">
+            <span className="text-sm font-medium text-slate-700">+84</span>
           </div>
 
-          {/* Phone input with full typing and pasting flexibility */}
           <input
             ref={ref}
             id={id}
@@ -55,10 +51,10 @@ export const PhoneInput = React.forwardRef<HTMLInputElement, PhoneInputProps>(
             placeholder={placeholder}
             autoFocus={autoFocus}
             disabled={disabled}
-            className="w-full h-full px-3.5 text-sm font-medium rounded-r-xl bg-transparent text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-hidden"
+            className="w-full h-full px-3 text-sm rounded-r-lg bg-transparent text-slate-900 placeholder:text-slate-400 focus:outline-hidden"
           />
         </div>
-        {error && <p className="text-xs text-rose-500 font-medium mt-1">{error}</p>}
+        {error && <p className="text-xs text-rose-600 font-medium mt-1">{error}</p>}
       </div>
     );
   }

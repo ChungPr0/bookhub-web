@@ -15,7 +15,11 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
     return (
       <div className="w-full space-y-1.5">
         {label && (
-          <label htmlFor={textareaId} className="block text-xs font-semibold text-slate-700">
+          <label
+            htmlFor={textareaId}
+            className="block text-xs font-semibold text-slate-700 truncate"
+            title={label}
+          >
             {label} {props.required && <span className="text-rose-500">*</span>}
           </label>
         )}
@@ -23,13 +27,13 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
           id={textareaId}
           ref={ref}
           className={cn(
-            'w-full min-h-[80px] p-3 rounded-lg border bg-white text-sm text-slate-900 transition-colors',
+            'w-full min-h-[88px] p-3 rounded-lg border bg-white text-sm text-slate-900 transition-colors duration-150',
             'placeholder:text-slate-400 placeholder:text-sm',
-            'focus:outline-hidden focus:ring-2 focus:ring-offset-1',
+            'focus:outline-hidden focus:ring-2',
             error
-              ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-200'
-              : 'border-slate-300 hover:border-slate-400 focus:border-blue-500 focus:ring-blue-100',
-            'disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed',
+              ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-500/15'
+              : 'border-slate-200 hover:border-slate-300 focus:border-blue-600 focus:ring-blue-600/15',
+            'disabled:bg-slate-50 disabled:text-slate-400 disabled:border-slate-200 disabled:cursor-not-allowed',
             className
           )}
           aria-invalid={Boolean(error)}
@@ -43,4 +47,3 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
 );
 
 Textarea.displayName = 'Textarea';
-

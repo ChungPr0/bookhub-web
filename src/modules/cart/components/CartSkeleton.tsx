@@ -12,7 +12,7 @@ export const CartSkeleton: React.FC = () => {
             <Skeleton className="h-3 w-1/3" />
             <div className="flex items-center justify-between pt-2">
               <Skeleton className="h-4 w-20" />
-              <Skeleton className="h-7 w-20 rounded-lg" />
+              <Skeleton className="h-8 w-22 rounded-lg" />
             </div>
           </div>
         </div>
@@ -20,4 +20,3 @@ export const CartSkeleton: React.FC = () => {
     </div>
   );
 };
-

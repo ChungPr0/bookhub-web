@@ -1,140 +1,194 @@
 import React, { useState } from 'react';
-import { Sliders } from 'lucide-react';
-import { useStockCardQuery } from '../../hooks/useInventoryQueries';
-import { useAdminBooksQuery } from '@/modules/catalog/hooks/useCatalogQueries';
+import { Plus, ArrowDownLeft, ArrowUpRight, Layers, Package } from 'lucide-react';
+import { useInventoryTransactionsQuery } from '../../hooks/useInventoryQueries';
+import { InventoryTransactionType } from '../../types/inventory.types';
 import { StockAdjustmentModal } from '../../components/StockAdjustmentModal';
+import { useAuthStore } from '@/modules/auth/store/useAuthStore';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { FilterBar } from '@/components/common/FilterBar';
+import { StatCard } from '@/components/common/StatCard';
+import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/ui/Button';
-import { Select } from '@/components/ui/Select';
 import { Input } from '@/components/ui/Input';
-import { Badge } from '@/components/ui/Badge';
+import { Select } from '@/components/ui/Select';
+import {
+  DataTableContainer,
+  Table,
+  TableHeader,
+  TableHead,
+  TableBody,
+  TableRow,
+  TableCell,
+} from '@/components/ui/Table';
 import { formatVNDateTime } from '@/core/utils/dateTime';
 
 export const AdminStockCardPage: React.FC = () => {
-  const [selectedBookId, setSelectedBookId] = useState<number>(1);
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
-  const [isAdjustmentModalOpen, setIsAdjustmentModalOpen] = useState(false);
+  const user = useAuthStore((s) => s.user);
+  const canAdjust = user?.role === 'ADMIN' || user?.role === 'MANAGER';
 
-  const { data: booksData } = useAdminBooksQuery({ size: 100 });
-  const books = booksData?.items || [];
+  const [bookIdText, setBookIdText] = useState('');
+  const [type, setType] = useState<InventoryTransactionType | undefined>();
+  const [page, setPage] = useState(0);
+  const [isAdjustOpen, setIsAdjustOpen] = useState(false);
 
-  const { data: stockCard, isLoading } = useStockCardQuery(
-    selectedBookId,
-    fromDate || undefined,
-    toDate || undefined
-  );
+  const bookIdNum = bookIdText.trim() ? Number(bookIdText.trim()) : undefined;
 
-  const selectedBook = books.find((b) => b.id === selectedBookId);
-  const entries = stockCard?.entries || [];
+  const { data, isLoading } = useInventoryTransactionsQuery({
+    bookId: bookIdNum && !Number.isNaN(bookIdNum) ? bookIdNum : undefined,
+    type,
+    page,
+    size: 20,
+  });
+
+  const transactions = data?.items || [];
+  const summary = data?.summary;
+  const pageMetadata = data?.page;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
-        title="Thẻ Kho Điện Tử (STK-06)"
-        description="Bảng cân đối Nhập - Xuất - Tồn theo thời gian thực và lịch sử biến động kho"
+        title="Thẻ kho điện tử"
+        description="Nhật ký biến động xuất/nhập/điều chỉnh tồn kho theo thời gian thực"
         actions={
-          <Button
-            size="sm"
-            onClick={() => setIsAdjustmentModalOpen(true)}
-            leftIcon={<Sliders className="w-4 h-4" />}
-          >
-            Lập phiếu điều chỉnh kho
-          </Button>
+          canAdjust ? (
+            <Button
+              leftIcon={<Plus className="w-4 h-4" />}
+              onClick={() => setIsAdjustOpen(true)}
+            >
+              Điều chỉnh kho
+            </Button>
+          ) : undefined
         }
       />
 
       {/* Filter bar */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-white p-4 rounded-xl border border-slate-200">
-        <div>
+      <FilterBar>
+        <div className="flex-1 min-w-[220px]">
+          <Input
+            placeholder="Nhập ID sách để xem tổng hợp thẻ kho..."
+            type="number"
+            value={bookIdText}
+            onChange={(e) => {
+              setBookIdText(e.target.value);
+              setPage(0);
+            }}
+          />
+        </div>
+        <div className="w-full sm:w-56">
           <Select
-            label="Chọn tác phẩm"
-            value={selectedBookId}
-            onChange={(e) => setSelectedBookId(Number(e.target.value))}
-            options={books.map((b) => ({ label: `${b.title} (ISBN: ${b.isbn})`, value: b.id }))}
+            value={type || ''}
+            onChange={(e) => {
+              setType((e.target.value as InventoryTransactionType) || undefined);
+              setPage(0);
+            }}
+            options={[
+              { label: 'Tất cả loại giao dịch', value: '' },
+              { label: 'Nhập kho', value: 'IMPORT' },
+              { label: 'Xuất bán', value: 'SALE' },
+              { label: 'Hoàn kho hủy đơn', value: 'ORDER_CANCEL' },
+              { label: 'Nhập hàng trả', value: 'ORDER_RETURN' },
+              { label: 'Điều chỉnh tăng', value: 'ADJUST_IN' },
+              { label: 'Điều chỉnh giảm', value: 'ADJUST_OUT' },
+            ]}
           />
         </div>
-        <div>
-          <Input
-            label="Từ ngày"
-            type="date"
-            value={fromDate}
-            onChange={(e) => setFromDate(e.target.value)}
-          />
-        </div>
-        <div>
-          <Input
-            label="Đến ngày"
-            type="date"
-            value={toDate}
-            onChange={(e) => setToDate(e.target.value)}
-          />
-        </div>
-      </div>
+      </FilterBar>
 
-      {/* Stock Card Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-        {isLoading ? (
-          <div className="p-8 text-center text-xs text-slate-500">Đang tải số liệu thẻ kho...</div>
-        ) : entries.length === 0 ? (
-          <EmptyState
-            title="Chưa có phát sinh biến động kho"
-            description="Tác phẩm này chưa có giao dịch nhập hoặc xuất kho nào trong khoảng thời gian đã chọn."
+      {/* Book Card Summary when filtered by bookId */}
+      {summary && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <StatCard
+            label="Tồn đầu kỳ"
+            value={summary.openingStock ?? 0}
+            icon={<Layers className="w-5 h-5" />}
+            tone="slate"
           />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-600">
-              <thead className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 uppercase tracking-wider">
-                <tr>
-                  <th className="py-3 px-4">Thời gian</th>
-                  <th className="py-3 px-4">Mã chứng từ</th>
-                  <th className="py-3 px-4">Diễn giải</th>
-                  <th className="py-3 px-4 text-center">Tồn đầu</th>
-                  <th className="py-3 px-4 text-center text-emerald-600">Nhập (+)</th>
-                  <th className="py-3 px-4 text-center text-rose-600">Xuất (-)</th>
-                  <th className="py-3 px-4 text-center font-bold">Tồn cuối</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {entries.map((item) => (
-                  <tr key={item.id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="py-3 px-4">{formatVNDateTime(item.transactionDate)}</td>
-                    <td className="py-3 px-4 font-mono font-bold text-slate-900">
-                      <Badge variant="outline" size="sm">
-                        {item.documentCode}
-                      </Badge>
-                    </td>
-                    <td className="py-3 px-4">{item.description}</td>
-                    <td className="py-3 px-4 text-center font-mono">{item.openingStock}</td>
-                    <td className="py-3 px-4 text-center font-mono font-bold text-emerald-600">
-                      {item.quantityIn > 0 ? `+${item.quantityIn}` : '-'}
-                    </td>
-                    <td className="py-3 px-4 text-center font-mono font-bold text-rose-600">
-                      {item.quantityOut > 0 ? `-${item.quantityOut}` : '-'}
-                    </td>
-                    <td className="py-3 px-4 text-center font-mono font-extrabold text-blue-600">
-                      {item.closingStock}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* Adjustment Modal */}
-      {selectedBook && (
-        <StockAdjustmentModal
-          isOpen={isAdjustmentModalOpen}
-          onClose={() => setIsAdjustmentModalOpen(false)}
-          bookId={selectedBook.id}
-          bookTitle={selectedBook.title}
-          systemQuantity={selectedBook.stockQuantity}
-        />
+          <StatCard
+            label="Tổng nhập"
+            value={`+${summary.totalIn ?? 0}`}
+            icon={<ArrowDownLeft className="w-5 h-5" />}
+            tone="emerald"
+          />
+          <StatCard
+            label="Tổng xuất"
+            value={`-${summary.totalOut ?? 0}`}
+            icon={<ArrowUpRight className="w-5 h-5" />}
+            tone="rose"
+          />
+          <StatCard
+            label="Tồn cuối kỳ"
+            value={summary.closingStock ?? 0}
+            icon={<Package className="w-5 h-5" />}
+            tone="blue"
+          />
+        </div>
       )}
+
+      {/* Table */}
+      <DataTableContainer
+        isLoading={isLoading}
+        isEmpty={transactions.length === 0}
+        skeletonColumns={7}
+        skeletonRows={8}
+        emptyTitle="Chưa có giao dịch kho nào"
+        emptyDescription="Không có biến động tồn kho nào phù hợp với bộ lọc hiện tại."
+        page={pageMetadata}
+        onPageChange={(p) => setPage(p)}
+      >
+        <Table>
+          <TableHeader>
+            <tr>
+              <TableHead>Thời gian</TableHead>
+              <TableHead>Loại giao dịch</TableHead>
+              <TableHead className="text-right">Biến động</TableHead>
+              <TableHead className="text-right">Tồn sau GD</TableHead>
+              <TableHead>Chứng từ</TableHead>
+              <TableHead>Lý do / Ghi chú</TableHead>
+              <TableHead>Người thực hiện</TableHead>
+            </tr>
+          </TableHeader>
+          <TableBody className="tabular-nums text-xs">
+            {transactions.map((tx) => (
+              <TableRow key={tx.id}>
+                <TableCell className="whitespace-nowrap">
+                  {formatVNDateTime(tx.createdAt)}
+                </TableCell>
+                <TableCell>
+                  <StatusBadge
+                    domain="inventoryTx"
+                    status={tx.type === 'ORDER_RETURN' ? 'RETURN' : tx.type}
+                    dot={false}
+                  />
+                </TableCell>
+                <TableCell className="text-right font-mono font-bold">
+                  <span className={tx.quantity >= 0 ? 'text-emerald-600' : 'text-rose-600'}>
+                    {tx.quantity > 0 ? `+${tx.quantity}` : tx.quantity}
+                  </span>
+                </TableCell>
+                <TableCell className="text-right font-bold text-slate-900">
+                  {tx.stockAfter}
+                </TableCell>
+                <TableCell className="font-mono text-2xs text-slate-700">
+                  {tx.reference?.code || '—'}
+                </TableCell>
+                <TableCell className="max-w-xs">
+                  {tx.reason && (
+                    <span className="font-semibold text-slate-800 mr-1">[{tx.reason}]</span>
+                  )}
+                  <span className="text-slate-500">{tx.note || '—'}</span>
+                </TableCell>
+                <TableCell>{tx.createdBy?.fullName || 'Hệ thống'}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </DataTableContainer>
+
+      <StockAdjustmentModal
+        isOpen={isAdjustOpen}
+        onClose={() => setIsAdjustOpen(false)}
+        defaultBookId={bookIdNum}
+      />
     </div>
   );
 };
-

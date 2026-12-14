@@ -1,104 +1,144 @@
 import React, { useState } from 'react';
-import { AlertTriangle, Sliders } from 'lucide-react';
-import { useLowStockQuery } from '../../hooks/useInventoryQueries';
-import { StockAdjustmentModal } from '../../components/StockAdjustmentModal';
+import { Link } from 'react-router-dom';
+import { AlertTriangle, PackagePlus } from 'lucide-react';
+import { useLowStockBooksQuery } from '../../hooks/useInventoryQueries';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
-import { Badge } from '@/components/ui/Badge';
+import { FilterBar } from '@/components/common/FilterBar';
+import { StatCard } from '@/components/common/StatCard';
+import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/ui/Button';
-import { LowStockBookDto } from '../../types/inventory.types';
+import { Select } from '@/components/ui/Select';
+import {
+  DataTableContainer,
+  Table,
+  TableHeader,
+  TableHead,
+  TableBody,
+  TableRow,
+  TableCell,
+} from '@/components/ui/Table';
 
 export const AdminLowStockPage: React.FC = () => {
-  const [selectedBook, setSelectedBook] = useState<LowStockBookDto | null>(null);
+  const [stockStatus, setStockStatus] = useState<'LOW_STOCK' | 'OUT_OF_STOCK' | undefined>();
+  const [page, setPage] = useState(0);
 
-  const { data, isLoading } = useLowStockQuery();
-  const lowStockBooks = data?.items || [];
+  const { data, isLoading } = useLowStockBooksQuery({
+    stockStatus,
+    page,
+    size: 15,
+  });
+
+  const items = data?.items || [];
+  const summary = data?.summary;
+  const pageMetadata = data?.page;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
-        title="Cảnh Báo Tồn Kho Thấp"
-        description="Danh sách các tác phẩm có lượng tồn kho chạm hoặc thấp hơn ngưỡng an toàn"
+        title="Cảnh báo tồn kho thấp"
+        description="Danh sách các đầu sách sắp hết hoặc đã hết hàng cần ưu tiên nhập kho"
+        actions={
+          <Link to="/admin/inventory/receipts">
+            <Button leftIcon={<PackagePlus className="w-4 h-4" />}>
+              Nhập kho
+            </Button>
+          </Link>
+        }
       />
 
-      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-        {isLoading ? (
-          <div className="p-8 text-center text-xs text-slate-500">Đang quét mức tồn kho...</div>
-        ) : lowStockBooks.length === 0 ? (
-          <EmptyState
-            title="Tất cả sản phẩm đều đảm bảo tồn kho"
-            description="Không có đầu sách nào dưới ngưỡng an toàn."
+      {/* Summary Cards */}
+      {summary && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <StatCard
+            label="Sắp hết hàng"
+            value={summary.lowStockCount}
+            subtext="Dưới ngưỡng tồn kho tối thiểu"
+            icon={<AlertTriangle className="w-5 h-5" />}
+            tone="amber"
           />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-600">
-              <thead className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 uppercase tracking-wider">
-                <tr>
-                  <th className="py-3 px-4">Tác phẩm</th>
-                  <th className="py-3 px-4">ISBN</th>
-                  <th className="py-3 px-4 text-center">Tồn hiện tại</th>
-                  <th className="py-3 px-4 text-center">Ngưỡng tối thiểu</th>
-                  <th className="py-3 px-4 text-center">Mức độ cảnh báo</th>
-                  <th className="py-3 px-4 text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {lowStockBooks.map((b) => (
-                  <tr key={b.bookId} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="py-3 px-4">
-                      <div className="flex items-center gap-3">
-                        <img
-                          src={b.primaryImageUrl || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=100'}
-                          alt={b.title}
-                          className="w-8 h-11 object-cover rounded-sm bg-slate-100 shrink-0"
-                        />
-                        <div>
-                          <p className="font-bold text-slate-900 line-clamp-1">{b.title}</p>
-                          <p className="text-2xs text-slate-400">{b.authorName}</p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 font-mono">{b.isbn}</td>
-                    <td className="py-3 px-4 text-center font-bold text-rose-600 font-mono">
-                      {b.currentStock}
-                    </td>
-                    <td className="py-3 px-4 text-center font-mono">{b.minThreshold}</td>
-                    <td className="py-3 px-4 text-center">
-                      <Badge variant={b.currentStock === 0 ? 'destructive' : 'warning'} size="sm">
-                        <AlertTriangle className="w-3 h-3 mr-1" />
-                        {b.currentStock === 0 ? 'Hết hàng (0)' : 'Sắp hết'}
-                      </Badge>
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-7 text-xs"
-                        onClick={() => setSelectedBook(b)}
-                        leftIcon={<Sliders className="w-3 h-3" />}
-                      >
-                        Kiểm kê điều chỉnh
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* Stock Adjustment Modal */}
-      {selectedBook && (
-        <StockAdjustmentModal
-          isOpen={selectedBook !== null}
-          onClose={() => setSelectedBook(null)}
-          bookId={selectedBook.bookId}
-          bookTitle={selectedBook.title}
-          systemQuantity={selectedBook.currentStock}
-        />
+          <StatCard
+            label="Đã hết hàng"
+            value={summary.outOfStockCount}
+            subtext="Cần nhập bổ sung ngay"
+            icon={<AlertTriangle className="w-5 h-5" />}
+            tone="rose"
+          />
+        </div>
       )}
+
+      {/* Filter */}
+      <FilterBar>
+        <span className="text-xs font-semibold text-slate-600">Trạng thái tồn kho:</span>
+        <div className="w-56">
+          <Select
+            value={stockStatus || ''}
+            onChange={(e) => {
+              setStockStatus((e.target.value as 'LOW_STOCK' | 'OUT_OF_STOCK') || undefined);
+              setPage(0);
+            }}
+            options={[
+              { label: 'Tất cả cảnh báo', value: '' },
+              { label: 'Sắp hết hàng', value: 'LOW_STOCK' },
+              { label: 'Hết hàng', value: 'OUT_OF_STOCK' },
+            ]}
+          />
+        </div>
+      </FilterBar>
+
+      <DataTableContainer
+        isLoading={isLoading}
+        isEmpty={items.length === 0}
+        skeletonColumns={6}
+        skeletonRows={7}
+        emptyTitle="Kho hàng đang ổn định"
+        emptyDescription="Không có đầu sách nào dưới ngưỡng cảnh báo tồn kho."
+        page={pageMetadata}
+        onPageChange={(p) => setPage(p)}
+      >
+        <Table>
+          <TableHeader>
+            <tr>
+              <TableHead>Tác phẩm</TableHead>
+              <TableHead className="text-right">Tồn / Ngưỡng</TableHead>
+              <TableHead className="text-center">Trạng thái</TableHead>
+              <TableHead className="text-right">Bán 30 ngày</TableHead>
+              <TableHead className="text-right">Ước tính còn</TableHead>
+              <TableHead>NCC nhập gần nhất</TableHead>
+            </tr>
+          </TableHeader>
+          <TableBody className="tabular-nums text-xs">
+            {items.map((item) => (
+              <TableRow key={item.book.id}>
+                <TableCell>
+                  <p className="font-semibold text-slate-900">{item.book.title}</p>
+                  <p className="text-3xs font-mono text-slate-400">
+                    ID: {item.book.id} {item.book.isbn ? `• ISBN: ${item.book.isbn}` : ''}
+                  </p>
+                </TableCell>
+                <TableCell className="text-right font-bold">
+                  <span className="text-rose-600">{item.stockQuantity}</span>
+                  <span className="text-slate-400"> / {item.lowStockThreshold}</span>
+                </TableCell>
+                <TableCell className="text-center">
+                  <StatusBadge domain="stock" status={item.stockStatus} />
+                </TableCell>
+                <TableCell className="text-right font-semibold">{item.soldLast30Days}</TableCell>
+                <TableCell className="text-right">
+                  {item.estimatedDaysOfStock > 0 ? `${item.estimatedDaysOfStock} ngày` : '0 ngày'}
+                </TableCell>
+                <TableCell>
+                  <p className="font-semibold text-slate-700">
+                    {item.lastSupplier?.name || '—'}
+                  </p>
+                  {item.lastImportDate && (
+                    <p className="text-3xs text-slate-400">Nhập lần cuối: {item.lastImportDate}</p>
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </DataTableContainer>
     </div>
   );
 };
-

@@ -1,24 +1,19 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  Lock,
-  User,
-  Mail,
-  Calendar,
-  ArrowLeft,
-  Loader2,
-  AlertCircle,
-  ShoppingBag,
-  KeyRound,
-  ChevronDown,
-} from 'lucide-react';
+import { Lock, User, Mail, Calendar, ArrowLeft, ShoppingBag, KeyRound } from 'lucide-react';
 import { useAuthMutations } from '../hooks/useAuthMutations';
 import { authApi } from '../api/authApi';
 import { ApiErrorResponse } from '@/core/types/api.types';
-import { AuthUser } from '../store/useAuthStore';
+import { AuthUser, useAuthStore } from '../store/useAuthStore';
 import { AuthModalMode, useAuthModalStore } from '../store/useAuthModalStore';
 import { maskPhone } from '@/core/utils/masking';
 import { tokenManager } from '@/core/http/tokenManager';
+import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
+import { Select } from '@/components/ui/Select';
+import { Tabs } from '@/components/ui/Tabs';
+import { Alert } from '@/components/ui/Alert';
+import { Badge } from '@/components/ui/Badge';
 import { OtpInput } from './OtpInput';
 import { PhoneInput } from './PhoneInput';
 import { PasswordInputWithStrength } from './PasswordInputWithStrength';
@@ -38,7 +33,6 @@ import {
   clearAuthMemoryState,
 } from '../utils/authDraftManager';
 import { toast } from 'sonner';
-import './auth-modal.css';
 
 export interface AuthCardProps {
   initialMode?: AuthModalMode;
@@ -86,12 +80,16 @@ export const AuthCard: React.FC<AuthCardProps> = ({
   const [isSendingOtp, setIsSendingOtp] = useState(false);
 
   const [isOtpSent, setIsOtpSent] = useState<boolean>(() => {
+    const now = Date.now();
     return Boolean(
-      initialDraft.registerDraft.isOtpSent ||
-      initialDraft.registerDraft.resendAvailableAt ||
-      initialDraft.registerDraft.otpExpiresAt
+      (initialDraft.registerDraft.otpExpiresAt && initialDraft.registerDraft.otpExpiresAt > now) ||
+      (initialDraft.registerDraft.resendAvailableAt && initialDraft.registerDraft.resendAvailableAt > now)
     );
   });
+
+  const [otpSentPhone, setOtpSentPhone] = useState<string>(
+    () => normalizePhoneToZero(initialDraft.registerDraft.phone || '')
+  );
 
   const [registerResendAvailableAt, setRegisterResendAvailableAt] = useState<number | null>(
     () => initialDraft.registerDraft.resendAvailableAt
@@ -103,7 +101,12 @@ export const AuthCard: React.FC<AuthCardProps> = ({
   // -------------------------------------------------------------
   // LUỒNG C: QUÊN MẬT KHẨU 3 BƯỚC (AUTH-09 -> AUTH-10 -> AUTH-11)
   // -------------------------------------------------------------
-  const [forgotStep, setForgotStep] = useState<1 | 2 | 3>(() => initialDraft.forgotStep || 1);
+  const [forgotStep, setForgotStep] = useState<1 | 2 | 3>(() => {
+    if (initialDraft.forgotStep === 3 && !authMemoryState.resetToken) {
+      return 1;
+    }
+    return initialDraft.forgotStep || 1;
+  });
   const [forgotPhone, setForgotPhone] = useState(() => initialDraft.forgotDraft.phone || '');
   const [forgotOtp, setForgotOtp] = useState(() => authMemoryState.forgotOtp || '');
   const [resetToken, setResetToken] = useState(() => authMemoryState.resetToken || '');
@@ -210,6 +213,8 @@ export const AuthCard: React.FC<AuthCardProps> = ({
       navigate(redirectUrl, { replace: true });
     } else if (onClose) {
       onClose();
+    } else {
+      navigate(user.role !== 'CUSTOMER' ? '/admin/dashboard' : '/', { replace: true });
     }
   };
 
@@ -271,6 +276,9 @@ export const AuthCard: React.FC<AuthCardProps> = ({
           setIsSubmitting(false);
           if (data.mustChangePassword) {
             setMode('forced_change_password');
+            if (isModal) {
+              useAuthModalStore.getState().setMode('forced_change_password');
+            }
             setCurrentPassword(loginPassword);
             authMemoryState.currentPassword = loginPassword;
             toast.info('Tài khoản yêu cầu đổi mật khẩu lần đầu để tiếp tục.');
@@ -353,6 +361,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({
 
       setRegisterResendAvailableAt(resendAt);
       setRegisterOtpExpiresAt(expiresAt);
+      setOtpSentPhone(normalized);
       setIsOtpSent(true);
 
       saveAuthDraft({
@@ -430,7 +439,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({
     if (!registerPassword) {
       errors.password = 'Vui lòng nhập mật khẩu';
     } else if (!pwdStrength.isValidBR01) {
-      errors.password = 'Mật khẩu chưa đáp ứng đầy đủ tiêu chuẩn BR-01';
+      errors.password = 'Mật khẩu cần 8–64 ký tự gồm chữ hoa, chữ thường và số';
     }
 
     if (registerPassword !== registerConfirmPassword) {
@@ -663,7 +672,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({
     if (!forgotNewPassword) {
       errors.newPassword = 'Vui lòng nhập mật khẩu mới';
     } else if (!pwdStrength.isValidBR01) {
-      errors.newPassword = 'Mật khẩu mới chưa đáp ứng đầy đủ tiêu chuẩn BR-01';
+      errors.newPassword = 'Mật khẩu mới cần 8–64 ký tự gồm chữ hoa, chữ thường và số';
     }
 
     if (forgotNewPassword !== forgotConfirmPassword) {
@@ -672,6 +681,13 @@ export const AuthCard: React.FC<AuthCardProps> = ({
 
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
+      return;
+    }
+
+    if (!resetToken) {
+      toast.error('Phiên khôi phục mật khẩu đã hết hạn. Vui lòng xác thực lại OTP.');
+      setForgotStep(1);
+      clearForgotDraft();
       return;
     }
 
@@ -734,7 +750,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({
     if (!forcedNewPassword) {
       errors.newPassword = 'Vui lòng nhập mật khẩu mới';
     } else if (!pwdStrength.isValidBR01) {
-      errors.newPassword = 'Mật khẩu mới chưa đáp ứng đầy đủ tiêu chuẩn BR-01';
+      errors.newPassword = 'Mật khẩu mới cần 8–64 ký tự gồm chữ hoa, chữ thường và số';
     }
 
     if (forcedNewPassword !== forcedConfirmPassword) {
@@ -757,11 +773,28 @@ export const AuthCard: React.FC<AuthCardProps> = ({
       });
 
       tokenManager.setTokens(res.accessToken, res.refreshToken);
+      const currentUser = useAuthStore.getState().user;
+      if (currentUser) {
+        useAuthStore.getState().setUser({
+          ...currentUser,
+          status: 'ACTIVE',
+          mustChangePassword: false,
+        });
+      }
       clearAuthMemoryState();
       toast.success('Đổi mật khẩu thành công! Tài khoản của bạn đã được kích hoạt.');
 
-      if (onClose) onClose();
-      else if (redirectUrl) navigate(redirectUrl, { replace: true });
+      if (onSuccess && currentUser) {
+        onSuccess({ ...currentUser, mustChangePassword: false });
+      } else if (onClose) {
+        onClose();
+      } else if (redirectUrl) {
+        navigate(redirectUrl, { replace: true });
+      } else {
+        navigate(currentUser && currentUser.role !== 'CUSTOMER' ? '/admin/dashboard' : '/', {
+          replace: true,
+        });
+      }
     } catch (err: unknown) {
       const error = err as ApiErrorResponse;
       switch (error?.code) {
@@ -787,593 +820,427 @@ export const AuthCard: React.FC<AuthCardProps> = ({
     }
   };
 
-  const isShortForm = mode === 'login' || (mode === 'forgot_password' && forgotStep !== 3);
-
   return (
-    <div className="w-full h-full flex flex-col justify-between min-h-0 px-6 py-4 sm:px-8 sm:py-5 bg-white dark:bg-slate-950 relative overflow-hidden text-slate-900 dark:text-slate-100">
-      {/* ------------------------------------------------------------- */}
-      {/* HEADER: Dynamic Title + Segmented Switcher Pill                 */}
-      {/* ------------------------------------------------------------- */}
-      <div className="shrink-0 mb-2">
-        <div className="flex items-center justify-between mb-2">
-          {/* Dynamic Mode Title */}
-          <div>
-            <h2 id="auth-modal-title" className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-50">
-              {mode === 'login' && 'Đăng nhập tài khoản'}
-              {mode === 'register' && 'Đăng ký tài khoản'}
-              {mode === 'forgot_password' && 'Khôi phục mật khẩu'}
-              {mode === 'forced_change_password' && 'Đổi mật khẩu bắt buộc'}
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-500 mt-0.5 line-clamp-1">
-              {mode === 'login' && 'Chào mừng bạn trở lại!'}
-              {mode === 'register' && 'Nhập số điện thoại và thông tin.'}
-              {mode === 'forgot_password' &&
-                (forgotStep === 1
-                  ? 'Nhập số điện thoại đăng ký để nhận mã OTP khôi phục.'
-                  : forgotStep === 2
-                    ? `Nhập mã 6 chữ số đã gửi đến ${maskPhone(normalizePhoneToZero(forgotPhone))}.`
-                    : 'Thiết lập mật khẩu mới an toàn cho tài khoản.')}
-              {mode === 'forced_change_password' &&
-                'Tài khoản mới cần cập nhật mật khẩu lần đầu để tiếp tục sử dụng.'}
-            </p>
-          </div>
-
-          {/* Quick Switcher / Back Link */}
-          {(mode === 'login' || mode === 'register') && (
-            <div className={`flex p-0.5 bg-slate-100 dark:bg-slate-900 rounded-lg text-xs font-semibold shrink-0 ${isModal ? 'mr-7 sm:mr-8' : ''}`}>
-              <button
-                type="button"
-                onClick={() => {
-                  if (registerPhone.trim()) {
-                    setLoginPhone(registerPhone);
-                    saveAuthDraft({ loginPhone: registerPhone });
-                  }
-                  handleSwitchMode('login');
-                }}
-                className={`px-3 py-1.5 rounded-md transition-all cursor-pointer ${
-                  mode === 'login'
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
-              >
-                Đăng nhập
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (loginPhone.trim()) {
-                    setRegisterPhone(loginPhone);
-                    saveAuthDraft({ registerDraft: { ...initialDraft.registerDraft, phone: loginPhone } });
-                  }
-                  handleSwitchMode('register');
-                }}
-                className={`px-3 py-1.5 rounded-md transition-all cursor-pointer ${
-                  mode === 'register'
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
-              >
-                Đăng ký
-              </button>
-            </div>
-          )}
-
-          {mode === 'forgot_password' && (
-            <button
-              type="button"
-              onClick={() => handleSwitchMode('login')}
-              className={`inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition-colors cursor-pointer shrink-0 ${isModal ? 'mr-7 sm:mr-8' : ''}`}
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Đăng nhập</span>
-            </button>
-          )}
+    <div className="w-full p-5 sm:p-6 bg-white text-slate-900 space-y-5">
+      {/* Header */}
+      <div className="space-y-3">
+        <div className={isModal ? 'pr-8' : ''}>
+          <h2 id="auth-modal-title" className="text-lg sm:text-xl font-bold text-slate-900">
+            {mode === 'login' && 'Đăng nhập'}
+            {mode === 'register' && 'Đăng ký'}
+            {mode === 'forgot_password' && 'Khôi phục mật khẩu'}
+            {mode === 'forced_change_password' && 'Đổi mật khẩu'}
+          </h2>
+          <p className="text-xs text-slate-500 mt-1">
+            {mode === 'login' && 'Đăng nhập bằng số điện thoại BookHub.'}
+            {mode === 'register' && 'Tạo tài khoản mới với mã xác thực OTP.'}
+            {mode === 'forgot_password' &&
+              (forgotStep === 1
+                ? 'Nhập số điện thoại để nhận mã OTP.'
+                : forgotStep === 2
+                  ? `Nhập mã OTP gửi tới ${maskPhone(normalizePhoneToZero(forgotPhone))}.`
+                  : 'Thiết lập mật khẩu mới cho tài khoản.')}
+            {mode === 'forced_change_password' &&
+              'Cần đổi mật khẩu lần đầu để kích hoạt tài khoản.'}
+          </p>
         </div>
 
-        {/* Checkout pill if user was on checkout path */}
+        {(mode === 'login' || mode === 'register') && (
+          <Tabs
+            fullWidth
+            activeKey={mode}
+            onChange={(next) => {
+              if (next === 'login') {
+                if (registerPhone.trim()) {
+                  setLoginPhone(registerPhone);
+                  saveAuthDraft({ loginPhone: registerPhone });
+                }
+                handleSwitchMode('login');
+              } else {
+                if (loginPhone.trim()) {
+                  setRegisterPhone(loginPhone);
+                  saveAuthDraft({
+                    registerDraft: { ...initialDraft.registerDraft, phone: loginPhone },
+                  });
+                }
+                handleSwitchMode('register');
+              }
+            }}
+            tabs={[
+              { key: 'login', label: 'Đăng nhập' },
+              { key: 'register', label: 'Đăng ký' },
+            ]}
+          />
+        )}
+
+        {mode === 'forgot_password' && (
+          <button
+            type="button"
+            onClick={() => handleSwitchMode('login')}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Quay lại đăng nhập</span>
+          </button>
+        )}
+
         {redirectUrl === '/checkout' && (
-          <div className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-[11px] font-medium border border-slate-200/80 dark:border-slate-800">
-            <ShoppingBag className="w-3 h-3 text-slate-900 dark:text-slate-100" />
+          <Badge variant="info" size="md" className="gap-1.5">
+            <ShoppingBag className="w-3.5 h-3.5" />
             <span>Đăng nhập để hoàn tất đơn hàng</span>
-          </div>
+          </Badge>
         )}
 
-        {/* General Alert Message */}
-        {generalError && (
-          <div className="mt-2 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200/80 dark:border-rose-900/50 text-rose-700 dark:text-rose-400 text-xs flex items-start gap-2 animate-in fade-in-50 duration-150">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <div className="flex-1 font-medium">{generalError}</div>
-          </div>
-        )}
+        {generalError && <Alert variant="error">{generalError}</Alert>}
 
-        {/* Lockout Box for BR-03 */}
         {lockoutSeconds !== null && (
-          <div className="mt-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-300 text-xs flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Lock className="w-4 h-4 text-amber-600 shrink-0 auth-lockout-pulse" />
+          <Alert variant="warning" icon={<Lock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />}>
+            <div className="flex items-center justify-between gap-2">
               <div>
-                <p className="font-semibold">Tài khoản tạm thời bị khóa</p>
-                <p className="text-[11px] text-amber-700 dark:text-amber-400">
-                  Nhập sai 5 lần liên tiếp. Vui lòng chờ mở khóa.
-                </p>
+                <p className="font-semibold">Tài khoản tạm khóa</p>
+                <p className="text-2xs">Nhập sai 5 lần liên tiếp. Vui lòng chờ.</p>
               </div>
+              <span className="font-mono text-xs font-bold bg-white px-2 py-1 rounded border border-amber-200 shrink-0">
+                {formatCountdown(lockoutSeconds)}
+              </span>
             </div>
-            <span className="font-mono text-sm font-bold bg-white dark:bg-slate-900 px-2 py-0.5 rounded-md border border-amber-200 dark:border-amber-800">
-              {formatCountdown(lockoutSeconds)}
-            </span>
-          </div>
+          </Alert>
         )}
       </div>
 
-      {/* ------------------------------------------------------------- */}
-      {/* MIDDLE CONTENT: Form Area (Centered or Scrollable)            */}
-      {/* ------------------------------------------------------------- */}
-      <div
-        className={`w-full min-h-0 ${
-          isShortForm
-            ? 'flex-1 flex flex-col justify-center'
-            : 'flex-1 flex flex-col justify-start overflow-y-auto scrollbar-thin pr-1.5 py-1'
-        }`}
-      >
-        {/* ========================================================================= */}
-        {/* LUỒNG A: ĐĂNG NHẬP (AUTH-03) — CĂN GIỮA THEO TRỤC DỌC                     */}
-        {/* ========================================================================= */}
+      {/* Form Area */}
+      <div>
+        {/* LUỒNG A: ĐĂNG NHẬP */}
         {mode === 'login' && (
-          <div className="auth-view-transition w-full space-y-4">
-            <form onSubmit={handleLoginSubmit} noValidate className="space-y-3.5">
-              {/* PhoneInput */}
-              <div className="space-y-1.5">
-                <label htmlFor="login-phone" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Số điện thoại
-                </label>
-                <PhoneInput
-                  ref={phoneInputRef}
-                  id="login-phone"
-                  value={loginPhone}
-                  onChange={(val) => {
-                    setLoginPhone(val);
-                    clearFieldError('phone');
-                    saveAuthDraft({ loginPhone: val });
-                  }}
-                  disabled={isSubmitting || lockoutSeconds !== null}
-                  error={fieldErrors.phone}
-                />
-              </div>
-
-              {/* Password input */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label htmlFor="login-password" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Mật khẩu
-                  </label>
-                  {capsLockOn && (
-                    <span className="text-[10px] font-semibold text-amber-600 bg-amber-50 dark:bg-amber-950 px-1.5 py-0.5 rounded">
-                      Bật Caps Lock
-                    </span>
-                  )}
-                </div>
-                <div className="relative flex items-center">
-                  <div className="absolute left-3.5 text-slate-400 pointer-events-none">
-                    <Lock className="w-4 h-4" />
-                  </div>
-                  <input
-                    id="login-password"
-                    type="password"
-                    value={loginPassword}
-                    onChange={(e) => {
-                      setLoginPassword(e.target.value);
-                      authMemoryState.loginPassword = e.target.value;
-                      clearFieldError('password');
-                    }}
-                    onKeyDown={handlePasswordKeyDown}
-                    onKeyUp={handlePasswordKeyDown}
-                    placeholder="Nhập mật khẩu"
-                    autoComplete="current-password"
-                    disabled={isSubmitting || lockoutSeconds !== null}
-                    className={`w-full h-10 pl-10 pr-3.5 text-sm rounded-xl border bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 transition-colors focus:outline-hidden focus:ring-1 focus:ring-slate-950 focus:border-slate-950 dark:focus:ring-slate-100 dark:focus:border-slate-100 disabled:opacity-50 disabled:bg-slate-50 dark:disabled:bg-slate-800 ${
-                      fieldErrors.password
-                        ? 'border-rose-300 bg-rose-50/30 dark:border-rose-800 dark:bg-rose-950/20'
-                        : 'border-slate-200 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700'
-                    }`}
-                  />
-                </div>
-                {fieldErrors.password && (
-                  <p className="text-xs text-rose-500 font-medium mt-1">{fieldErrors.password}</p>
-                )}
-              </div>
-
-              {/* Forgot Password link */}
-              <div className="flex items-center justify-end pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (loginPhone.trim()) {
-                      setForgotPhone(loginPhone);
-                      saveAuthDraft({ forgotDraft: { ...initialDraft.forgotDraft, phone: loginPhone } });
-                    }
-                    handleSwitchMode('forgot_password');
-                  }}
-                  className="text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white hover:underline cursor-pointer"
-                >
-                  Quên mật khẩu?
-                </button>
-              </div>
-
-              {/* Submit Button */}
-              <button
-                type="submit"
+          <form onSubmit={handleLoginSubmit} noValidate className="space-y-4">
+            <div className="space-y-1.5">
+              <label htmlFor="login-phone" className="block text-xs font-semibold text-slate-700">
+                Số điện thoại
+              </label>
+              <PhoneInput
+                ref={phoneInputRef}
+                id="login-phone"
+                value={loginPhone}
+                onChange={(val) => {
+                  setLoginPhone(val);
+                  clearFieldError('phone');
+                  saveAuthDraft({ loginPhone: val });
+                }}
                 disabled={isSubmitting || lockoutSeconds !== null}
-                className="w-full h-10 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] dark:bg-slate-50 dark:hover:bg-slate-200 dark:text-slate-900 text-white font-semibold text-sm transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:pointer-events-none mt-2"
-              >
-                {isSubmitting ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Đang xử lý</span>
-                  </>
-                ) : (
-                  <span>Đăng nhập</span>
-                )}
-              </button>
-            </form>
+                error={fieldErrors.phone}
+              />
+            </div>
 
-            <div className="text-center text-xs text-slate-500 pt-1">
-              Chưa có tài khoản?{' '}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="login-password" className="block text-xs font-semibold text-slate-700">
+                  Mật khẩu
+                </label>
+                {capsLockOn && (
+                  <span className="text-3xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">
+                    Caps Lock
+                  </span>
+                )}
+              </div>
+              <Input
+                id="login-password"
+                type="password"
+                leftIcon={<Lock className="w-4 h-4" />}
+                value={loginPassword}
+                onChange={(e) => {
+                  setLoginPassword(e.target.value);
+                  authMemoryState.loginPassword = e.target.value;
+                  clearFieldError('password');
+                }}
+                onKeyDown={handlePasswordKeyDown}
+                onKeyUp={handlePasswordKeyDown}
+                placeholder="Nhập mật khẩu"
+                autoComplete="current-password"
+                disabled={isSubmitting || lockoutSeconds !== null}
+                error={fieldErrors.password}
+              />
+            </div>
+
+            <div className="flex justify-end">
               <button
                 type="button"
                 onClick={() => {
                   if (loginPhone.trim()) {
-                    setRegisterPhone(loginPhone);
-                    saveAuthDraft({ registerDraft: { ...initialDraft.registerDraft, phone: loginPhone } });
+                    setForgotPhone(loginPhone);
+                    saveAuthDraft({
+                      forgotDraft: { ...initialDraft.forgotDraft, phone: loginPhone },
+                    });
                   }
-                  handleSwitchMode('register');
+                  handleSwitchMode('forgot_password');
                 }}
-                className="font-semibold text-slate-900 dark:text-slate-100 hover:underline cursor-pointer"
+                className="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer"
               >
-                Đăng ký
+                Quên mật khẩu?
               </button>
             </div>
-          </div>
+
+            <Button
+              type="submit"
+              variant="primary"
+              className="w-full"
+              isLoading={isSubmitting}
+              disabled={lockoutSeconds !== null}
+            >
+              Đăng nhập
+            </Button>
+          </form>
         )}
 
-        {/* ========================================================================= */}
-        {/* LUỒNG B: ĐĂNG KÝ (COMPACT 5-ROW FORM VỪA KHÍT KHUNG 620PX)                */}
-        {/* ========================================================================= */}
+        {/* LUỒNG B: ĐĂNG KÝ */}
         {mode === 'register' && (
-          <div className="auth-view-transition w-full py-0.5">
-            <form onSubmit={handleRegisterSubmit} noValidate className="space-y-2.5">
-              {/* HÀNG 1: Số điện thoại + Nút Gửi OTP nằm cùng 1 hàng */}
-              <div className="space-y-1">
-                <label htmlFor="reg-phone" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Số điện thoại <span className="text-rose-500">*</span>
-                </label>
-                <div className="flex gap-2 items-center">
-                  <div className="flex-1">
-                    <PhoneInput
-                      id="reg-phone"
-                      value={registerPhone}
-                      onChange={(val) => {
-                        setRegisterPhone(val);
-                        clearFieldError('phone');
-                        saveAuthDraft({ registerDraft: { ...initialDraft.registerDraft, phone: val } });
-                      }}
-                      disabled={isSubmitting}
-                      error={fieldErrors.phone}
-                      placeholder="Nhập số điện thoại"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleRegisterRequestOtp}
-                    disabled={isSubmitting || isSendingOtp || registerCooldown > 0 || !registerPhone.trim()}
-                    className="h-10 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-slate-200 dark:text-slate-900 text-white font-semibold text-xs whitespace-nowrap transition-all shadow-xs disabled:opacity-50 disabled:pointer-events-none flex items-center justify-center shrink-0 cursor-pointer"
-                  >
-                    {isSendingOtp ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : registerCooldown > 0 ? (
-                      `Gửi lại (${registerCooldown}s)`
-                    ) : isOtpSent ? (
-                      'Gửi lại OTP'
-                    ) : (
-                      'Gửi mã OTP'
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              {/* HÀNG 2: Mã xác thực OTP (chỉ mở ra sau khi bấm gửi OTP) */}
-              {isOtpSent && (
-                <div className="p-2.5 sm:p-3 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200/70 dark:border-slate-800/80 space-y-1.5 animate-in fade-in-50 duration-200">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      Mã OTP đã gửi tới {maskPhone(normalizePhoneToZero(registerPhone))}
-                    </span>
-                    {registerOtpExpires > 0 && (
-                      <span className="text-[11px] font-mono text-slate-500">
-                        Hết hạn: <strong className="text-slate-800 dark:text-slate-200">{formatCountdown(registerOtpExpires)}</strong>
-                      </span>
-                    )}
-                  </div>
-                  <OtpInput
-                    value={registerOtp}
+          <form onSubmit={handleRegisterSubmit} noValidate className="space-y-3.5">
+            <div className="space-y-1.5">
+              <label htmlFor="reg-phone" className="block text-xs font-semibold text-slate-700">
+                Số điện thoại <span className="text-rose-500">*</span>
+              </label>
+              <div className="flex gap-2 items-start">
+                <div className="flex-1 min-w-0">
+                  <PhoneInput
+                    id="reg-phone"
+                    value={registerPhone}
                     onChange={(val) => {
-                      setRegisterOtp(val);
-                      authMemoryState.registerOtp = val;
-                      clearFieldError('otpCode');
+                      setRegisterPhone(val);
+                      clearFieldError('phone');
+                      const normVal = normalizePhoneToZero(val);
+                      if (isOtpSent && otpSentPhone && normVal !== otpSentPhone) {
+                        setIsOtpSent(false);
+                        setRegisterOtp('');
+                        authMemoryState.registerOtp = '';
+                      }
+                      saveAuthDraft({
+                        registerDraft: { ...initialDraft.registerDraft, phone: val },
+                      });
                     }}
                     disabled={isSubmitting}
-                    error={fieldErrors.otpCode}
+                    error={fieldErrors.phone}
+                    placeholder="Số điện thoại"
                   />
                 </div>
-              )}
-
-              {/* HÀNG 3: Họ và tên (60%) + Giới tính (40%) nằm cùng 1 hàng */}
-              <div className="grid grid-cols-[3fr_2fr] gap-2.5 items-start">
-                <div className="space-y-1">
-                  <label htmlFor="reg-fullname" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Họ và tên <span className="text-rose-500">*</span>
-                  </label>
-                  <div className="relative flex items-center">
-                    <div className="absolute left-3 text-slate-400 pointer-events-none">
-                      <User className="w-4 h-4" />
-                    </div>
-                    <input
-                      id="reg-fullname"
-                      type="text"
-                      value={registerFullName}
-                      onChange={(e) => {
-                        setRegisterFullName(e.target.value);
-                        clearFieldError('fullName');
-                        saveAuthDraft({ registerDraft: { ...initialDraft.registerDraft, fullName: e.target.value } });
-                      }}
-                      placeholder="Nguyễn Văn A"
-                      autoComplete="name"
-                      disabled={isSubmitting}
-                      className={`w-full h-10 pl-9 pr-3 text-xs sm:text-sm rounded-xl border bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 transition-colors focus:outline-hidden focus:ring-1 focus:ring-slate-950 focus:border-slate-950 dark:focus:ring-slate-100 dark:focus:border-slate-100 disabled:opacity-50 ${
-                        fieldErrors.fullName
-                          ? 'border-rose-300 bg-rose-50/30 dark:border-rose-800'
-                          : 'border-slate-200 hover:border-slate-300 dark:border-slate-800'
-                      }`}
-                    />
-                  </div>
-                  {fieldErrors.fullName && (
-                    <p className="text-[11px] text-rose-500 font-medium mt-0.5">{fieldErrors.fullName}</p>
-                  )}
-                </div>
-
-                <div className="space-y-1">
-                  <label htmlFor="reg-gender" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Giới tính <span className="text-rose-500">*</span>
-                  </label>
-                  <div className="relative flex items-center">
-                    <select
-                      id="reg-gender"
-                      value={registerGender}
-                      onChange={(e) => {
-                        setRegisterGender(e.target.value as Gender);
-                        clearFieldError('gender');
-                        saveAuthDraft({ registerDraft: { ...initialDraft.registerDraft, gender: e.target.value as Gender } });
-                      }}
-                      disabled={isSubmitting}
-                      className="w-full h-10 px-3 pr-8 text-xs sm:text-sm font-medium rounded-xl border bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:ring-1 focus:ring-slate-950 focus:border-slate-950 dark:focus:ring-slate-100 dark:focus:border-slate-100 appearance-none cursor-pointer"
-                    >
-                      <option value="MALE">Nam</option>
-                      <option value="FEMALE">Nữ</option>
-                      <option value="OTHER">Khác</option>
-                    </select>
-                    <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 pointer-events-none" />
-                  </div>
-                  {fieldErrors.gender && (
-                    <p className="text-[11px] text-rose-500 font-medium mt-0.5">{fieldErrors.gender}</p>
-                  )}
-                </div>
-              </div>
-
-              {/* HÀNG 4: Email + Ngày sinh nằm cùng 1 hàng */}
-              <div className="grid grid-cols-2 gap-2.5 items-start">
-                <div className="space-y-1">
-                  <label htmlFor="reg-email" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Email <span className="text-slate-400 font-normal">(tùy chọn)</span>
-                  </label>
-                  <div className="relative flex items-center">
-                    <div className="absolute left-3 text-slate-400 pointer-events-none">
-                      <Mail className="w-4 h-4" />
-                    </div>
-                    <input
-                      id="reg-email"
-                      type="email"
-                      value={registerEmail}
-                      onChange={(e) => {
-                        setRegisterEmail(e.target.value);
-                        clearFieldError('email');
-                        saveAuthDraft({ registerDraft: { ...initialDraft.registerDraft, email: e.target.value } });
-                      }}
-                      placeholder="name@example.com"
-                      autoComplete="email"
-                      disabled={isSubmitting}
-                      className={`w-full h-10 pl-9 pr-2.5 text-xs sm:text-sm rounded-xl border bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 transition-colors focus:outline-hidden focus:ring-1 focus:ring-slate-950 focus:border-slate-950 dark:focus:ring-slate-100 dark:focus:border-slate-100 disabled:opacity-50 ${
-                        fieldErrors.email
-                          ? 'border-rose-300 bg-rose-50/30 dark:border-rose-800'
-                          : 'border-slate-200 hover:border-slate-300 dark:border-slate-800'
-                      }`}
-                    />
-                  </div>
-                  {fieldErrors.email && (
-                    <p className="text-[11px] text-rose-500 font-medium mt-0.5">{fieldErrors.email}</p>
-                  )}
-                </div>
-
-                <div className="space-y-1">
-                  <label htmlFor="reg-birthday" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Ngày sinh <span className="text-slate-400 font-normal">(tùy chọn)</span>
-                  </label>
-                  <div className="relative flex items-center">
-                    <div className="absolute left-3 text-slate-400 pointer-events-none">
-                      <Calendar className="w-4 h-4" />
-                    </div>
-                    <input
-                      id="reg-birthday"
-                      type="date"
-                      value={registerBirthday}
-                      onChange={(e) => {
-                        setRegisterBirthday(e.target.value);
-                        clearFieldError('birthday');
-                        saveAuthDraft({ registerDraft: { ...initialDraft.registerDraft, birthday: e.target.value } });
-                      }}
-                      disabled={isSubmitting}
-                      className={`w-full h-10 pl-9 pr-2.5 text-xs sm:text-sm rounded-xl border bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 transition-colors focus:outline-hidden focus:ring-1 focus:ring-slate-950 focus:border-slate-950 dark:focus:ring-slate-100 dark:focus:border-slate-100 disabled:opacity-50 ${
-                        fieldErrors.birthday
-                          ? 'border-rose-300 bg-rose-50/30 dark:border-rose-800'
-                          : 'border-slate-200 hover:border-slate-300 dark:border-slate-800'
-                      }`}
-                    />
-                  </div>
-                  {fieldErrors.birthday && (
-                    <p className="text-[11px] text-rose-500 font-medium mt-0.5">{fieldErrors.birthday}</p>
-                  )}
-                </div>
-              </div>
-
-              {/* HÀNG 5: Mật khẩu + Xác nhận mật khẩu nằm cùng 1 hàng */}
-              <div className="grid grid-cols-2 gap-2.5 items-start">
-                <div>
-                  <PasswordInputWithStrength
-                    id="reg-password"
-                    label="Mật khẩu"
-                    value={registerPassword}
-                    onChange={(val) => {
-                      setRegisterPassword(val);
-                      authMemoryState.registerPassword = val;
-                      clearFieldError('password');
-                    }}
-                    placeholder="8–64 ký tự"
-                    disabled={isSubmitting}
-                    error={fieldErrors.password}
-                    required
-                    autoComplete="new-password"
-                    onKeyDown={handlePasswordKeyDown}
-                    capsLockOn={capsLockOn}
-                  />
-                </div>
-                <div>
-                  <ConfirmPasswordInput
-                    id="reg-confirm-password"
-                    label="Xác nhận mật khẩu"
-                    value={registerConfirmPassword}
-                    targetPassword={registerPassword}
-                    onChange={(val) => {
-                      setRegisterConfirmPassword(val);
-                      authMemoryState.registerConfirmPassword = val;
-                      clearFieldError('confirmPassword');
-                    }}
-                    placeholder="Nhập lại mật khẩu"
-                    disabled={isSubmitting}
-                    error={fieldErrors.confirmPassword}
-                    required
-                    autoComplete="new-password"
-                    onKeyDown={handlePasswordKeyDown}
-                    capsLockOn={capsLockOn}
-                  />
-                </div>
-              </div>
-
-              {/* Forgot Password link */}
-              <div className="flex items-center justify-end pt-0.5">
-                <button
+                <Button
                   type="button"
-                  onClick={() => {
-                    if (registerPhone.trim()) {
-                      setForgotPhone(registerPhone);
-                      saveAuthDraft({ forgotDraft: { ...initialDraft.forgotDraft, phone: registerPhone } });
-                    }
-                    handleSwitchMode('forgot_password');
-                  }}
-                  className="text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white hover:underline cursor-pointer"
+                  variant="secondary"
+                  onClick={handleRegisterRequestOtp}
+                  isLoading={isSendingOtp}
+                  disabled={isSubmitting || registerCooldown > 0 || !registerPhone.trim()}
+                  className="shrink-0"
                 >
-                  Quên mật khẩu?
-                </button>
+                  {registerCooldown > 0
+                    ? `Gửi (${registerCooldown}s)`
+                    : isOtpSent
+                      ? 'Gửi lại'
+                      : 'Gửi OTP'}
+                </Button>
+              </div>
+            </div>
+
+            {isOtpSent && (
+              <div className="p-3 bg-blue-50/50 rounded-xl border border-blue-100 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-slate-700 truncate">
+                    OTP gửi tới {maskPhone(normalizePhoneToZero(registerPhone))}
+                  </span>
+                  {registerOtpExpires > 0 && (
+                    <span className="font-mono text-slate-600 shrink-0">
+                      {formatCountdown(registerOtpExpires)}
+                    </span>
+                  )}
+                </div>
+                <OtpInput
+                  value={registerOtp}
+                  onChange={(val) => {
+                    setRegisterOtp(val);
+                    authMemoryState.registerOtp = val;
+                    clearFieldError('otpCode');
+                  }}
+                  disabled={isSubmitting}
+                  error={fieldErrors.otpCode}
+                />
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2">
+                <Input
+                  id="reg-fullname"
+                  label="Họ và tên"
+                  required
+                  leftIcon={<User className="w-4 h-4" />}
+                  value={registerFullName}
+                  onChange={(e) => {
+                    setRegisterFullName(e.target.value);
+                    clearFieldError('fullName');
+                    saveAuthDraft({
+                      registerDraft: { ...initialDraft.registerDraft, fullName: e.target.value },
+                    });
+                  }}
+                  placeholder="Nguyễn Văn A"
+                  autoComplete="name"
+                  disabled={isSubmitting}
+                  error={fieldErrors.fullName}
+                />
               </div>
 
-              {/* Submit Button */}
-              <button
-                type="submit"
-                disabled={
-                  isSubmitting ||
-                  !isOtpSent ||
-                  registerOtp.trim().length !== 6 ||
-                  !registerFullName.trim() ||
-                  !evaluatePasswordStrength(registerPassword).isValidBR01 ||
-                  registerPassword !== registerConfirmPassword
-                }
-                className="w-full h-10 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] dark:bg-slate-50 dark:hover:bg-slate-200 dark:text-slate-900 text-white font-semibold text-sm transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:pointer-events-none mt-1.5"
-              >
-                {isSubmitting ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Đang xử lý</span>
-                  </>
-                ) : (
-                  <span>Đăng ký</span>
-                )}
-              </button>
-            </form>
-
-            <div className="text-center text-xs text-slate-500 pt-1">
-              Đã có tài khoản?{' '}
-              <button
-                type="button"
-                onClick={() => {
-                  if (registerPhone.trim()) {
-                    setLoginPhone(registerPhone);
-                    saveAuthDraft({ loginPhone: registerPhone });
-                  }
-                  handleSwitchMode('login');
+              <Select
+                id="reg-gender"
+                label="Giới tính"
+                required
+                value={registerGender}
+                onChange={(e) => {
+                  setRegisterGender(e.target.value as Gender);
+                  clearFieldError('gender');
+                  saveAuthDraft({
+                    registerDraft: {
+                      ...initialDraft.registerDraft,
+                      gender: e.target.value as Gender,
+                    },
+                  });
                 }}
-                className="font-semibold text-slate-900 dark:text-slate-100 hover:underline cursor-pointer"
-              >
-                Đăng nhập
-              </button>
+                disabled={isSubmitting}
+                error={fieldErrors.gender}
+                options={[
+                  { label: 'Nam', value: 'MALE' },
+                  { label: 'Nữ', value: 'FEMALE' },
+                  { label: 'Khác', value: 'OTHER' },
+                ]}
+              />
             </div>
-          </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input
+                id="reg-email"
+                label="Email"
+                type="email"
+                leftIcon={<Mail className="w-4 h-4" />}
+                value={registerEmail}
+                onChange={(e) => {
+                  setRegisterEmail(e.target.value);
+                  clearFieldError('email');
+                  saveAuthDraft({
+                    registerDraft: { ...initialDraft.registerDraft, email: e.target.value },
+                  });
+                }}
+                placeholder="Tùy chọn"
+                autoComplete="email"
+                disabled={isSubmitting}
+                error={fieldErrors.email}
+              />
+
+              <Input
+                id="reg-birthday"
+                label="Ngày sinh"
+                type="date"
+                leftIcon={<Calendar className="w-4 h-4" />}
+                value={registerBirthday}
+                onChange={(e) => {
+                  setRegisterBirthday(e.target.value);
+                  clearFieldError('birthday');
+                  saveAuthDraft({
+                    registerDraft: { ...initialDraft.registerDraft, birthday: e.target.value },
+                  });
+                }}
+                disabled={isSubmitting}
+                error={fieldErrors.birthday}
+              />
+            </div>
+
+            <PasswordInputWithStrength
+              id="reg-password"
+              label="Mật khẩu"
+              value={registerPassword}
+              onChange={(val) => {
+                setRegisterPassword(val);
+                authMemoryState.registerPassword = val;
+                clearFieldError('password');
+              }}
+              placeholder="8–64 ký tự"
+              disabled={isSubmitting}
+              error={fieldErrors.password}
+              required
+              autoComplete="new-password"
+              onKeyDown={handlePasswordKeyDown}
+              capsLockOn={capsLockOn}
+            />
+
+            <ConfirmPasswordInput
+              id="reg-confirm-password"
+              label="Xác nhận mật khẩu"
+              value={registerConfirmPassword}
+              targetPassword={registerPassword}
+              onChange={(val) => {
+                setRegisterConfirmPassword(val);
+                authMemoryState.registerConfirmPassword = val;
+                clearFieldError('confirmPassword');
+              }}
+              placeholder="Nhập lại mật khẩu"
+              disabled={isSubmitting}
+              error={fieldErrors.confirmPassword}
+              required
+              autoComplete="new-password"
+              onKeyDown={handlePasswordKeyDown}
+              capsLockOn={capsLockOn}
+            />
+
+            <Button
+              type="submit"
+              variant="primary"
+              className="w-full"
+              isLoading={isSubmitting}
+              disabled={
+                !isOtpSent ||
+                registerOtp.trim().length !== 6 ||
+                !registerFullName.trim() ||
+                !evaluatePasswordStrength(registerPassword).isValidBR01 ||
+                registerPassword !== registerConfirmPassword
+              }
+            >
+              Đăng ký
+            </Button>
+          </form>
         )}
 
-        {/* ========================================================================= */}
-        {/* LUỒNG C: QUÊN MẬT KHẨU 3 BƯỚC (CĂN GIỮA THEO TRỤC DỌC)                     */}
-        {/* ========================================================================= */}
+        {/* LUỒNG C: QUÊN MẬT KHẨU 3 BƯỚC */}
         {mode === 'forgot_password' && (
-          <div className="auth-view-transition w-full space-y-4">
-            {/* Stepper indicator */}
-            <div className="flex items-center justify-center gap-2 mb-2">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-2 pb-1">
               {[
-                { num: 1, label: 'Số điện thoại' },
-                { num: 2, label: 'Mã OTP' },
-                { num: 3, label: 'Mật khẩu mới' },
+                { num: 1, label: 'SĐT' },
+                { num: 2, label: 'OTP' },
+                { num: 3, label: 'Mật khẩu' },
               ].map((step, idx) => (
                 <React.Fragment key={step.num}>
                   <div className="flex items-center gap-1.5">
-                    <div
-                      className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold transition-all ${
+                    <span
+                      className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
                         forgotStep >= step.num
-                          ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
+                          ? 'bg-blue-600 text-white'
+                          : 'bg-slate-100 text-slate-400'
                       }`}
                     >
                       {step.num}
-                    </div>
-                    <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                    </span>
+                    <span
+                      className={`text-xs font-medium whitespace-nowrap ${
+                        forgotStep >= step.num ? 'text-slate-900' : 'text-slate-400'
+                      }`}
+                    >
                       {step.label}
                     </span>
                   </div>
-                  {idx < 2 && <div className="w-6 h-[1px] bg-slate-200 dark:bg-slate-800" />}
+                  {idx < 2 && <div className="flex-1 h-px bg-slate-200" />}
                 </React.Fragment>
               ))}
             </div>
 
-            {/* Bước 1: Yêu cầu OTP */}
             {forgotStep === 1 && (
               <form onSubmit={handleForgotRequestOtp} noValidate className="space-y-4">
                 <div className="space-y-1.5">
-                  <label htmlFor="forgot-phone" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Số điện thoại tài khoản
+                  <label htmlFor="forgot-phone" className="block text-xs font-semibold text-slate-700">
+                    Số điện thoại
                   </label>
                   <PhoneInput
                     id="forgot-phone"
@@ -1381,37 +1248,24 @@ export const AuthCard: React.FC<AuthCardProps> = ({
                     onChange={(val) => {
                       setForgotPhone(val);
                       clearFieldError('phone');
-                      saveAuthDraft({ forgotDraft: { ...initialDraft.forgotDraft, phone: val } });
+                      saveAuthDraft({
+                        forgotDraft: { ...initialDraft.forgotDraft, phone: val },
+                      });
                     }}
                     disabled={isSubmitting}
                     error={fieldErrors.phone}
                   />
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="w-full h-10 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] dark:bg-slate-50 dark:hover:bg-slate-200 dark:text-slate-900 text-white font-semibold text-sm transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 mt-2"
-                >
-                  {isSubmitting ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Đang xử lý</span>
-                    </>
-                  ) : (
-                    <span>Tiếp tục</span>
-                  )}
-                </button>
+                <Button type="submit" variant="primary" className="w-full" isLoading={isSubmitting}>
+                  Tiếp tục
+                </Button>
               </form>
             )}
 
-            {/* Bước 2: Xác thực OTP */}
             {forgotStep === 2 && (
               <form onSubmit={handleForgotVerifyOtp} noValidate className="space-y-4">
-                <div className="text-center py-1">
-                  <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-3">
-                    Nhập mã 6 chữ số đã gửi đến {maskPhone(normalizePhoneToZero(forgotPhone))}
-                  </span>
+                <div className="space-y-3 text-center">
                   <OtpInput
                     value={forgotOtp}
                     onChange={(val) => {
@@ -1422,36 +1276,46 @@ export const AuthCard: React.FC<AuthCardProps> = ({
                     disabled={isSubmitting}
                     error={fieldErrors.otpCode}
                   />
-                  <div className="mt-3">
+                  <div className="flex items-center justify-center gap-4 text-xs">
                     <button
                       type="button"
-                      onClick={() => handleForgotRequestOtp({ preventDefault: () => {} } as React.FormEvent)}
-                      disabled={forgotCooldown > 0 || isSubmitting}
-                      className="text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:underline disabled:text-slate-400 disabled:no-underline cursor-pointer"
+                      onClick={() => {
+                        setForgotStep(1);
+                        setForgotOtp('');
+                        authMemoryState.forgotOtp = '';
+                        setFieldErrors({});
+                        saveAuthDraft({ forgotStep: 1 });
+                      }}
+                      disabled={isSubmitting}
+                      className="font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
                     >
-                      {forgotCooldown > 0 ? `${forgotCooldown}s` : 'Gửi lại mã'}
+                      Đổi SĐT
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleForgotRequestOtp({ preventDefault: () => {} } as React.FormEvent)
+                      }
+                      disabled={forgotCooldown > 0 || isSubmitting}
+                      className="font-semibold text-blue-600 hover:text-blue-700 disabled:text-slate-400 cursor-pointer"
+                    >
+                      {forgotCooldown > 0 ? `Gửi lại (${forgotCooldown}s)` : 'Gửi lại mã'}
                     </button>
                   </div>
                 </div>
 
-                <button
+                <Button
                   type="submit"
-                  disabled={isSubmitting || forgotOtp.trim().length !== 6}
-                  className="w-full h-10 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] dark:bg-slate-50 dark:hover:bg-slate-200 dark:text-slate-900 text-white font-semibold text-sm transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 mt-2"
+                  variant="primary"
+                  className="w-full"
+                  isLoading={isSubmitting}
+                  disabled={forgotOtp.trim().length !== 6}
                 >
-                  {isSubmitting ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Đang xử lý</span>
-                    </>
-                  ) : (
-                    <span>Tiếp tục</span>
-                  )}
-                </button>
+                  Tiếp tục
+                </Button>
               </form>
             )}
 
-            {/* Bước 3: Đặt lại mật khẩu mới */}
             {forgotStep === 3 && (
               <form onSubmit={handleForgotResetPassword} noValidate className="space-y-3.5">
                 <PasswordInputWithStrength
@@ -1463,7 +1327,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({
                     authMemoryState.forgotNewPassword = val;
                     clearFieldError('newPassword');
                   }}
-                  placeholder="Nhập mật khẩu mới (8–64 ký tự)"
+                  placeholder="8–64 ký tự"
                   disabled={isSubmitting}
                   error={fieldErrors.newPassword}
                   required
@@ -1474,7 +1338,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({
 
                 <ConfirmPasswordInput
                   id="forgot-confirm-pwd"
-                  label="Xác nhận mật khẩu mới"
+                  label="Xác nhận mật khẩu"
                   value={forgotConfirmPassword}
                   targetPassword={forgotNewPassword}
                   onChange={(val) => {
@@ -1482,7 +1346,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({
                     authMemoryState.forgotConfirmPassword = val;
                     clearFieldError('confirmPassword');
                   }}
-                  placeholder="Nhập lại mật khẩu mới"
+                  placeholder="Nhập lại mật khẩu"
                   disabled={isSubmitting}
                   error={fieldErrors.confirmPassword}
                   required
@@ -1491,75 +1355,47 @@ export const AuthCard: React.FC<AuthCardProps> = ({
                   capsLockOn={capsLockOn}
                 />
 
-                <button
+                <Button
                   type="submit"
+                  variant="primary"
+                  className="w-full"
+                  isLoading={isSubmitting}
                   disabled={
-                    isSubmitting ||
                     !evaluatePasswordStrength(forgotNewPassword).isValidBR01 ||
                     forgotNewPassword !== forgotConfirmPassword
                   }
-                  className="w-full h-10 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] dark:bg-slate-50 dark:hover:bg-slate-200 dark:text-slate-900 text-white font-semibold text-sm transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:pointer-events-none mt-2"
                 >
-                  {isSubmitting ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Đang xử lý</span>
-                    </>
-                  ) : (
-                    <span>Đặt lại mật khẩu</span>
-                  )}
-                </button>
+                  Đặt lại mật khẩu
+                </Button>
               </form>
             )}
           </div>
         )}
 
-        {/* ========================================================================= */}
-        {/* LUỒNG D: ĐỔI MẬT KHẨU BẮT BUỘC (AUTH-08)                                  */}
-        {/* ========================================================================= */}
+        {/* LUỒNG D: ĐỔI MẬT KHẨU BẮT BUỘC */}
         {mode === 'forced_change_password' && (
-          <div className="auth-view-transition w-full space-y-3.5">
-            <div className="p-3 bg-blue-50 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-900/60 rounded-xl text-blue-800 dark:text-blue-300 text-xs flex items-start gap-2">
-              <KeyRound className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-              <div className="leading-relaxed">
-                Tài khoản mới cần cập nhật mật khẩu lần đầu để tiếp tục sử dụng.
-              </div>
-            </div>
+          <div className="space-y-3.5">
+            <Alert variant="info" icon={<KeyRound className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />}>
+              Cần đổi mật khẩu lần đầu để kích hoạt tài khoản.
+            </Alert>
 
-            <form onSubmit={handleForcedChangePassword} noValidate className="space-y-3">
-              {/* Mật khẩu hiện tại */}
-              <div className="space-y-1">
-                <label htmlFor="forced-current-pwd" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Mật khẩu hiện tại
-                </label>
-                <div className="relative flex items-center">
-                  <div className="absolute left-3.5 text-slate-400 pointer-events-none">
-                    <Lock className="w-4 h-4" />
-                  </div>
-                  <input
-                    id="forced-current-pwd"
-                    type="password"
-                    value={currentPassword}
-                    onChange={(e) => {
-                      setCurrentPassword(e.target.value);
-                      authMemoryState.currentPassword = e.target.value;
-                      clearFieldError('currentPassword');
-                    }}
-                    placeholder="Nhập mật khẩu hiện tại"
-                    disabled={isSubmitting}
-                    className={`w-full h-10 pl-10 pr-3.5 text-xs sm:text-sm rounded-xl border bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 transition-colors focus:outline-hidden focus:ring-1 focus:ring-slate-950 focus:border-slate-950 dark:focus:ring-slate-100 dark:focus:border-slate-100 disabled:opacity-50 ${
-                      fieldErrors.currentPassword
-                        ? 'border-rose-300 bg-rose-50/30 dark:border-rose-800'
-                        : 'border-slate-200 hover:border-slate-300 dark:border-slate-800'
-                    }`}
-                  />
-                </div>
-                {fieldErrors.currentPassword && (
-                  <p className="text-xs text-rose-500 font-medium mt-1">{fieldErrors.currentPassword}</p>
-                )}
-              </div>
+            <form onSubmit={handleForcedChangePassword} noValidate className="space-y-3.5">
+              <Input
+                id="forced-current-pwd"
+                label="Mật khẩu hiện tại"
+                type="password"
+                leftIcon={<Lock className="w-4 h-4" />}
+                value={currentPassword}
+                onChange={(e) => {
+                  setCurrentPassword(e.target.value);
+                  authMemoryState.currentPassword = e.target.value;
+                  clearFieldError('currentPassword');
+                }}
+                placeholder="Nhập mật khẩu hiện tại"
+                disabled={isSubmitting}
+                error={fieldErrors.currentPassword}
+              />
 
-              {/* Mật khẩu mới */}
               <PasswordInputWithStrength
                 id="forced-new-pwd"
                 label="Mật khẩu mới"
@@ -1569,7 +1405,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({
                   authMemoryState.forcedNewPassword = val;
                   clearFieldError('newPassword');
                 }}
-                placeholder="Nhập mật khẩu mới (8–64 ký tự)"
+                placeholder="8–64 ký tự"
                 disabled={isSubmitting}
                 error={fieldErrors.newPassword}
                 required
@@ -1578,10 +1414,9 @@ export const AuthCard: React.FC<AuthCardProps> = ({
                 capsLockOn={capsLockOn}
               />
 
-              {/* Xác nhận mật khẩu mới */}
               <ConfirmPasswordInput
                 id="forced-confirm-pwd"
-                label="Xác nhận mật khẩu mới"
+                label="Xác nhận mật khẩu"
                 value={forcedConfirmPassword}
                 targetPassword={forcedNewPassword}
                 onChange={(val) => {
@@ -1589,7 +1424,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({
                   authMemoryState.forcedConfirmPassword = val;
                   clearFieldError('confirmPassword');
                 }}
-                placeholder="Nhập lại mật khẩu mới"
+                placeholder="Nhập lại mật khẩu"
                 disabled={isSubmitting}
                 error={fieldErrors.confirmPassword}
                 required
@@ -1598,36 +1433,22 @@ export const AuthCard: React.FC<AuthCardProps> = ({
                 capsLockOn={capsLockOn}
               />
 
-              <button
+              <Button
                 type="submit"
+                variant="primary"
+                className="w-full"
+                isLoading={isSubmitting}
                 disabled={
-                  isSubmitting ||
                   !currentPassword.trim() ||
                   !evaluatePasswordStrength(forcedNewPassword).isValidBR01 ||
                   forcedNewPassword !== forcedConfirmPassword
                 }
-                className="w-full h-10 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] dark:bg-slate-50 dark:hover:bg-slate-200 dark:text-slate-900 text-white font-semibold text-sm transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:pointer-events-none mt-2"
               >
-                {isSubmitting ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Đang xử lý</span>
-                  </>
-                ) : (
-                  <span>Đổi mật khẩu</span>
-                )}
-              </button>
+                Đổi mật khẩu
+              </Button>
             </form>
           </div>
         )}
-      </div>
-
-      {/* ------------------------------------------------------------- */}
-      {/* FOOTER: Fixed at bottom of 620px panel                         */}
-      {/* ------------------------------------------------------------- */}
-      <div className="shrink-0 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-400 dark:text-slate-500">
-        <span>Bảo mật & Điều khoản sử dụng BookHub</span>
-        <span>Hỗ trợ: 1900 6868</span>
       </div>
     </div>
   );

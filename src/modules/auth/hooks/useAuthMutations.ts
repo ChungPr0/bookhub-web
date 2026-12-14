@@ -14,22 +14,36 @@ export const useAuthMutations = () => {
   const loginMutation = useMutation({
     mutationFn: (payload: LoginRequest) => authApi.login(payload),
     onSuccess: async (data) => {
-      setAuth(data.user, data.accessToken, data.refreshToken);
+      setAuth(data.user, data.accessToken, data.refreshToken, data.mustChangePassword);
 
       if (!data.mustChangePassword) {
         toast.success(`Chào mừng trở lại, ${data.user.fullName}!`);
 
-        // BR-13: CRT-07 Smart Cart Merge immediately after login
+        // BR-13: CRT-07 Smart Cart Merge immediately after CUSTOMER login
         const guestItems = useCartStore.getState().guestItems;
-        if (guestItems && guestItems.length > 0) {
+        if (data.user.role === 'CUSTOMER' && guestItems && guestItems.length > 0) {
           try {
             const itemsToMerge = guestItems.map((item) => ({
               bookId: item.bookId,
               quantity: item.quantity,
             }));
-            await cartApi.mergeCart({ items: itemsToMerge });
+            const mergeResult = await cartApi.mergeCart({ items: itemsToMerge });
             useCartStore.getState().clearGuestCart();
-            await queryClient.invalidateQueries({ queryKey: ['cart'] });
+            if (mergeResult?.cart) {
+              queryClient.setQueryData(['cart', true, null], mergeResult.cart);
+            } else {
+              await queryClient.invalidateQueries({ queryKey: ['cart'] });
+            }
+
+            const adjustedOrSkipped = (mergeResult?.mergeReport || []).filter(
+              (r) => r.result === 'ADJUSTED' || r.result === 'SKIPPED'
+            );
+            if (adjustedOrSkipped.length > 0) {
+              toast.warning(
+                adjustedOrSkipped[0].reason ||
+                  `Có ${adjustedOrSkipped.length} sản phẩm trong giỏ tạm được điều chỉnh do giới hạn tồn kho.`
+              );
+            }
           } catch (err) {
             console.warn('Smart cart merge error:', err);
           }
@@ -54,9 +68,19 @@ export const useAuthMutations = () => {
     },
   });
 
+  const logoutAllMutation = useMutation({
+    mutationFn: () => authApi.logoutAll(),
+    onSettled: () => {
+      logoutStore();
+      queryClient.clear();
+      toast.info('Đã đăng xuất khỏi toàn bộ thiết bị.');
+    },
+  });
+
   return {
     loginMutation,
     registerMutation,
     logoutMutation,
+    logoutAllMutation,
   };
 };

@@ -1,4 +1,5 @@
 export type UserRole = 'CUSTOMER' | 'STAFF' | 'MANAGER' | 'ADMIN';
+export type AccountStatus = 'ACTIVE' | 'LOCKED' | 'UNVERIFIED';
 export type CustomerTier = 'BRONZE' | 'SILVER' | 'GOLD';
 export type Gender = 'MALE' | 'FEMALE' | 'OTHER';
 
@@ -7,7 +8,10 @@ export interface AuthUserInfo {
   id?: number;
   phone: string;
   fullName: string;
+  email?: string | null;
   role: UserRole;
+  status?: AccountStatus;
+  mustChangePassword?: boolean;
   avatarUrl?: string | null;
   tier?: CustomerTier | null;
   permissions?: string[];

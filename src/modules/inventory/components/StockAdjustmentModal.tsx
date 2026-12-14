@@ -1,138 +1,182 @@
-import React from 'react';
-import { useForm, useWatch } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { AlertCircle, Sliders } from 'lucide-react';
+import React, { useState } from 'react';
 import { Modal } from '@/components/ui/Modal';
+import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { Select } from '@/components/ui/Select';
 import { Textarea } from '@/components/ui/Textarea';
-import { Badge } from '@/components/ui/Badge';
-import {
-  stockAdjustmentSchema,
-  StockAdjustmentFormData,
-} from '../schemas/inventorySchemas';
-import { useStockAdjustmentMutation } from '../hooks/useInventoryQueries';
+import { useAdjustInventoryMutation } from '../hooks/useInventoryQueries';
+import { AdjustmentReason, AdjustmentType } from '../types/inventory.types';
 
 export interface StockAdjustmentModalProps {
   isOpen: boolean;
   onClose: () => void;
-  bookId: number;
-  bookTitle: string;
-  systemQuantity: number;
+  defaultBookId?: number;
+  defaultBookTitle?: string;
 }
+
+const StockAdjustmentForm: React.FC<Omit<StockAdjustmentModalProps, 'isOpen'>> = ({
+  onClose,
+  defaultBookId,
+  defaultBookTitle,
+}) => {
+  const [bookId, setBookId] = useState(defaultBookId ? String(defaultBookId) : '');
+  const [type, setType] = useState<AdjustmentType>('ADJUST_OUT');
+  const [quantity, setQuantity] = useState('1');
+  const [reason, setReason] = useState<AdjustmentReason>('STOCKTAKE');
+  const [importPrice, setImportPrice] = useState('50000');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+
+  const adjustMutation = useAdjustInventoryMutation();
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const bookIdNum = Number(bookId);
+    const qtyNum = Number(quantity);
+    const priceNum = Number(importPrice);
+
+    if (!bookIdNum || bookIdNum <= 0) {
+      setError('Vui lòng nhập ID sách hợp lệ.');
+      return;
+    }
+    if (!qtyNum || qtyNum < 1) {
+      setError('Số lượng điều chỉnh tối thiểu là 1.');
+      return;
+    }
+    if (type === 'ADJUST_IN' && (!priceNum || priceNum < 1)) {
+      setError('Vui lòng nhập giá vốn ước lượng (> 0 ₫) khi điều chỉnh tăng kho.');
+      return;
+    }
+    if (reason === 'OTHER' && !note.trim()) {
+      setError('Vui lòng nhập ghi chú giải trình khi chọn lý do Khác.');
+      return;
+    }
+
+    setError('');
+    adjustMutation.mutate(
+      {
+        bookId: bookIdNum,
+        type,
+        quantity: qtyNum,
+        reason,
+        note: note.trim() || undefined,
+        importPrice: type === 'ADJUST_IN' ? priceNum : undefined,
+      },
+      {
+        onSuccess: () => onClose(),
+      }
+    );
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      {error && <Alert variant="error">{error}</Alert>}
+
+      {defaultBookTitle && (
+        <p className="text-xs text-slate-600 bg-slate-50 rounded-lg px-3 py-2 border border-slate-200">
+          Sách đang chọn: <strong className="text-slate-900">{defaultBookTitle}</strong>
+        </p>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <Input
+          label="ID sách"
+          type="number"
+          required
+          disabled={Boolean(defaultBookId)}
+          value={bookId}
+          onChange={(e) => setBookId(e.target.value)}
+          placeholder="VD: 1"
+        />
+
+        <Select
+          label="Loại điều chỉnh"
+          value={type}
+          onChange={(e) => setType(e.target.value as AdjustmentType)}
+          options={[
+            { label: 'Giảm tồn kho', value: 'ADJUST_OUT' },
+            { label: 'Tăng tồn kho', value: 'ADJUST_IN' },
+          ]}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <Input
+          label="Số lượng điều chỉnh"
+          type="number"
+          required
+          min={1}
+          value={quantity}
+          onChange={(e) => setQuantity(e.target.value)}
+        />
+
+        <Select
+          label="Lý do điều chỉnh"
+          value={reason}
+          onChange={(e) => setReason(e.target.value as AdjustmentReason)}
+          options={[
+            { label: 'Kiểm kê định kỳ', value: 'STOCKTAKE' },
+            { label: 'Hàng hư hỏng', value: 'DAMAGED' },
+            { label: 'Thất lạc', value: 'LOST' },
+            { label: 'Tìm thấy hàng dư', value: 'FOUND' },
+            { label: 'Lý do khác', value: 'OTHER' },
+          ]}
+        />
+      </div>
+
+      {type === 'ADJUST_IN' && (
+        <Input
+          label="Giá vốn ước lượng / cuốn (₫)"
+          type="number"
+          required
+          min={1}
+          value={importPrice}
+          onChange={(e) => setImportPrice(e.target.value)}
+        />
+      )}
+
+      <Textarea
+        label="Ghi chú giải trình"
+        rows={3}
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        placeholder="Mô tả nguyên nhân chênh lệch tồn kho..."
+      />
+
+      <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+        <Button type="button" variant="outline" onClick={onClose}>
+          Hủy
+        </Button>
+        <Button type="submit" isLoading={adjustMutation.isPending}>
+          Xác nhận
+        </Button>
+      </div>
+    </form>
+  );
+};
 
 export const StockAdjustmentModal: React.FC<StockAdjustmentModalProps> = ({
   isOpen,
   onClose,
-  bookId,
-  bookTitle,
-  systemQuantity,
+  defaultBookId,
+  defaultBookTitle,
 }) => {
-  const adjustmentMutation = useStockAdjustmentMutation();
-
-  const {
-    register,
-    handleSubmit,
-    control,
-    reset,
-    formState: { errors },
-  } = useForm<StockAdjustmentFormData>({
-    resolver: zodResolver(stockAdjustmentSchema),
-    defaultValues: {
-      bookId,
-      systemQuantity,
-      actualQuantity: systemQuantity,
-      reason: '',
-    },
-    values: {
-      bookId,
-      systemQuantity,
-      actualQuantity: systemQuantity,
-      reason: '',
-    },
-  });
-
-  const actualQty = useWatch({ control, name: 'actualQuantity' });
-  const difference = (Number(actualQty) || 0) - systemQuantity;
-
-  const onSubmit = (data: StockAdjustmentFormData) => {
-    adjustmentMutation.mutate(data, {
-      onSuccess: () => {
-        reset();
-        onClose();
-      },
-    });
-  };
-
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Phiếu Điều Chỉnh Kiểm Kê Kho"
-      description={`Cân đối chênh lệch số lượng thực tế cho tác phẩm "${bookTitle}"`}
+      title="Điều chỉnh tồn kho"
+      description="Giảm kho sẽ tự động trừ theo thứ tự lô nhập trước; tăng kho sẽ tạo lô điều chỉnh mới."
     >
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 pt-1">
-        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-2">
-          <div className="flex justify-between">
-            <span className="text-slate-500">Tồn kho trên hệ thống:</span>
-            <span className="font-bold text-slate-900 font-mono">{systemQuantity} cuốn</span>
-          </div>
-          <div className="flex justify-between items-center">
-            <span className="text-slate-500">Chênh lệch kiểm đếm:</span>
-            <Badge
-              variant={difference === 0 ? 'default' : difference > 0 ? 'success' : 'destructive'}
-              size="sm"
-            >
-              {difference > 0 ? `Thừa +${difference}` : difference < 0 ? `Thiếu ${difference}` : 'Khớp 0'}
-            </Badge>
-          </div>
-        </div>
-
-        <Input
-          label="Số lượng thực tế kiểm đếm"
-          type="number"
-          min={0}
-          required
-          error={errors.actualQuantity?.message}
-          {...register('actualQuantity', { valueAsNumber: true })}
+      {isOpen && (
+        <StockAdjustmentForm
+          key={`${defaultBookId ?? 'any'}`}
+          onClose={onClose}
+          defaultBookId={defaultBookId}
+          defaultBookTitle={defaultBookTitle}
         />
-
-        <Textarea
-          label="Lý do điều chỉnh kiểm kê"
-          placeholder="VD: Kiểm kê định kỳ tháng 10 phát hiện thất lạc/rách nát..."
-          required
-          rows={3}
-          error={errors.reason?.message}
-          {...register('reason')}
-        />
-
-        <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-100 flex items-start gap-2 text-2xs text-blue-700">
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>
-            Hành động này sẽ ghi nhận một chứng từ điều chỉnh vào Thẻ kho điện tử kèm mã bảo vệ Idempotency-Key chống trùng lặp.
-          </span>
-        </div>
-
-        <div className="flex justify-end gap-2.5 pt-2 border-t border-slate-100">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onClose}
-            disabled={adjustmentMutation.isPending}
-          >
-            Hủy bỏ
-          </Button>
-          <Button
-            type="submit"
-            size="sm"
-            isLoading={adjustmentMutation.isPending}
-            leftIcon={<Sliders className="w-4 h-4" />}
-          >
-            Xác nhận điều chỉnh
-          </Button>
-        </div>
-      </form>
+      )}
     </Modal>
   );
 };

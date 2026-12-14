@@ -37,20 +37,26 @@ export const Pagination: React.FC<PaginationProps> = ({ page, onPageChange, clas
   };
 
   return (
-    <div className={cn('flex flex-col sm:flex-row items-center justify-between gap-4 py-3', className)}>
-      <p className="text-xs text-slate-500">
-        Hiển thị <span className="font-semibold text-slate-700">{startRecord}</span> -{' '}
-        <span className="font-semibold text-slate-700">{endRecord}</span> trên tổng số{' '}
-        <span className="font-semibold text-slate-700">{totalElements}</span> kết quả
+    <div
+      className={cn(
+        'flex flex-col sm:flex-row items-center justify-between gap-3 py-3',
+        className
+      )}
+    >
+      <p className="text-xs text-slate-500 tabular-nums">
+        Hiển thị <span className="font-semibold text-slate-800">{startRecord}</span>–
+        <span className="font-semibold text-slate-800">{endRecord}</span> /{' '}
+        <span className="font-semibold text-slate-800">
+          {totalElements.toLocaleString('vi-VN')}
+        </span>
       </p>
 
       <div className="flex items-center gap-1">
         <Button
           variant="outline"
-          size="sm"
+          size="icon-sm"
           disabled={page.first || currentPage === 0}
           onClick={() => onPageChange(currentPage - 1)}
-          className="h-8 px-2"
           aria-label="Trang trước"
         >
           <ChevronLeft className="w-4 h-4" />
@@ -59,8 +65,8 @@ export const Pagination: React.FC<PaginationProps> = ({ page, onPageChange, clas
         {getPageNumbers().map((item, index) => {
           if (item === '...') {
             return (
-              <span key={`ellipsis-${index}`} className="px-2 text-xs text-slate-400 select-none">
-                ...
+              <span key={`ellipsis-${index}`} className="px-1.5 text-xs text-slate-400 select-none">
+                …
               </span>
             );
           }
@@ -72,9 +78,9 @@ export const Pagination: React.FC<PaginationProps> = ({ page, onPageChange, clas
             <Button
               key={`page-${pageIndex}`}
               variant={isActive ? 'primary' : 'outline'}
-              size="sm"
+              size="icon-sm"
               onClick={() => onPageChange(pageIndex)}
-              className={cn('h-8 w-8 p-0 text-xs', isActive ? 'font-bold' : 'font-normal')}
+              className={cn('min-w-8 w-auto px-2 text-xs tabular-nums', isActive && 'font-bold')}
             >
               {pageIndex + 1}
             </Button>
@@ -83,10 +89,9 @@ export const Pagination: React.FC<PaginationProps> = ({ page, onPageChange, clas
 
         <Button
           variant="outline"
-          size="sm"
+          size="icon-sm"
           disabled={page.last || currentPage >= totalPages - 1}
           onClick={() => onPageChange(currentPage + 1)}
-          className="h-8 px-2"
           aria-label="Trang sau"
         >
           <ChevronRight className="w-4 h-4" />

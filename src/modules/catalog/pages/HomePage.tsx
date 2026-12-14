@@ -1,143 +1,269 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Sparkles, TrendingUp, ShieldCheck, Truck, RefreshCcw, ArrowRight } from 'lucide-react';
+import {
+  Sparkles,
+  TrendingUp,
+  ShieldCheck,
+  Truck,
+  RefreshCcw,
+  Award,
+  ArrowRight,
+  Users,
+  Building2,
+  BookOpen,
+} from 'lucide-react';
 import { BookCard } from '../components/BookCard';
 import { BookCardSkeleton } from '../components/BookCardSkeleton';
-import { useBestSellersQuery, useNewArrivalsQuery } from '../hooks/useCatalogQueries';
+import {
+  useBestSellersQuery,
+  useNewArrivalsQuery,
+  useCategoryTreeQuery,
+} from '../hooks/useCatalogQueries';
+import { useAddToCartMutation } from '@/modules/cart/hooks/useCartQueries';
+import { BookCardDto } from '../types/catalog.types';
 import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+
+const FALLBACK_HERO_COVER = 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=600';
 
 export const HomePage: React.FC = () => {
-  const { data: bestSellers = [], isLoading: isLoadingBestSellers } = useBestSellersQuery();
-  const { data: newArrivals = [], isLoading: isLoadingNewArrivals } = useNewArrivalsQuery();
+  const { data: bestSellers = [], isLoading: isLoadingBestSellers } = useBestSellersQuery({
+    limit: 10,
+  });
+  const { data: newArrivals = [], isLoading: isLoadingNewArrivals } = useNewArrivalsQuery({
+    limit: 10,
+  });
+  const { data: categories = [] } = useCategoryTreeQuery();
+  const addToCartMutation = useAddToCartMutation();
+
+  const handleAddToCart = (book: BookCardDto) => {
+    addToCartMutation.mutate({
+      bookId: book.id,
+      slug: book.slug,
+      quantity: 1,
+      title: book.title,
+      authorName: book.authors?.map((a) => a.name).join(', ') || '',
+      salePrice: book.salePrice,
+      listPrice: book.originalPrice,
+      primaryImageUrl: book.thumbnailUrl || '',
+      stockQuantity: 99,
+      inStock: book.stockStatus !== 'OUT_OF_STOCK',
+    });
+  };
+
+  const heroFeatured = bestSellers.slice(0, 3);
 
   return (
-    <div className="space-y-12 pb-12">
-      {/* Hero Banner */}
-      <section className="relative overflow-hidden rounded-3xl bg-linear-to-r from-blue-700 via-indigo-700 to-sky-600 text-white shadow-xl">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-white/20 via-transparent to-transparent pointer-events-none" />
-        <div className="max-w-5xl mx-auto px-6 py-16 md:py-20 flex flex-col md:flex-row items-center justify-between gap-8 relative z-10">
-          <div className="space-y-4 max-w-xl text-center md:text-left">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/20 text-blue-100 backdrop-blur-xs">
-              <Sparkles className="w-3.5 h-3.5 text-amber-300" /> Tri thức kiến tạo tương lai
+    <div className="space-y-10 pb-12">
+      {/* Light Blue-White Hero Card */}
+      <section className="rounded-xl bg-blue-50/70 border border-blue-100 px-6 py-8 sm:px-10 sm:py-12">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="lg:col-span-7 space-y-4 text-center lg:text-left">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold bg-white text-blue-700 border border-blue-200">
+              <BookOpen className="w-3.5 h-3.5 text-blue-600" />
+              BookHub Official
             </span>
-            <h1 className="text-3xl md:text-5xl font-black tracking-tight leading-tight">
-              Khám Phá Hàng Ngàn Cuốn Sách Hay Nhất Tại BookHub
+
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-slate-900 leading-tight">
+              Nhà sách trực tuyến chính hãng
             </h1>
-            <p className="text-sm md:text-base text-blue-100/90 leading-relaxed">
-              Trải nghiệm mua sách bản quyền trực tuyến tiện lợi, đóng gói cẩn thận, giao hàng siêu tốc với chính sách bảo đảm 100%.
+
+            <p className="text-sm text-slate-600 leading-relaxed max-w-xl mx-auto lg:mx-0">
+              Hàng ngàn đầu sách văn học, kinh tế, kỹ năng và công nghệ bản quyền từ các nhà xuất
+              bản uy tín — đóng gói cẩn thận, giao nhanh toàn quốc.
             </p>
-            <div className="pt-2 flex flex-wrap gap-3 justify-center md:justify-start">
+
+            <div className="pt-1 flex flex-wrap gap-2.5 justify-center lg:justify-start">
               <Link to="/books">
-                <Button variant="secondary" size="lg" className="bg-white text-blue-700 hover:bg-blue-50 font-bold shadow-md">
-                  Khám phá danh mục sách
+                <Button variant="primary" rightIcon={<ArrowRight className="w-4 h-4" />}>
+                  Xem kho sách
                 </Button>
               </Link>
-              <Link to="/books?sortBy=best-seller">
-                <Button variant="outline" size="lg" className="border-white/30 text-white hover:bg-white/10 font-bold">
-                  Sách bán chạy nhất
-                </Button>
+              <Link to="/books?sort=soldCount,desc">
+                <Button variant="outline">Sách bán chạy</Button>
               </Link>
             </div>
           </div>
 
-          <div className="relative w-64 h-80 shrink-0 hidden md:flex items-center justify-center">
-            <div className="absolute -inset-4 bg-white/10 rounded-2xl blur-xl" />
-            <img
-              src="https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=600"
-              alt="Book showcase"
-              className="relative w-52 h-72 object-cover rounded-xl shadow-2xl rotate-3 hover:rotate-0 transition-transform duration-300"
-            />
+          {/* Flat Neat 3-Book Showcase */}
+          <div className="lg:col-span-5 hidden lg:grid grid-cols-3 gap-3 items-end">
+            {heroFeatured.length >= 3 ? (
+              heroFeatured.map((book) => (
+                <Link
+                  key={book.id}
+                  to={`/books/${book.slug}`}
+                  className="block rounded-xl overflow-hidden bg-white border border-slate-200 hover:border-blue-400 transition-colors duration-150 p-1.5"
+                >
+                  <div className="aspect-3/4 w-full overflow-hidden rounded-lg bg-slate-100">
+                    <img
+                      src={book.thumbnailUrl || FALLBACK_HERO_COVER}
+                      alt={book.title}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                </Link>
+              ))
+            ) : (
+              <div className="col-span-3 flex justify-center">
+                <div className="w-44 rounded-xl overflow-hidden bg-white border border-slate-200 p-1.5">
+                  <img
+                    src={FALLBACK_HERO_COVER}
+                    alt="BookHub Featured"
+                    className="w-full aspect-3/4 object-cover rounded-lg"
+                  />
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </section>
 
-      {/* Trust Badges */}
-      <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="flex items-center gap-4 p-4 rounded-2xl bg-white border border-slate-200 shadow-2xs">
-          <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-            <ShieldCheck className="w-6 h-6" />
-          </div>
-          <div>
-            <h4 className="text-sm font-bold text-slate-900">100% Sách Thật &amp; Bản Quyền</h4>
-            <p className="text-xs text-slate-500">Phát hành trực tiếp từ nhà xuất bản</p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-4 p-4 rounded-2xl bg-white border border-slate-200 shadow-2xs">
-          <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-            <Truck className="w-6 h-6" />
-          </div>
-          <div>
-            <h4 className="text-sm font-bold text-slate-900">Giao Hàng Siêu Tốc</h4>
-            <p className="text-xs text-slate-500">Đóng gói chống sốc 2 lớp bảo vệ bìa</p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-4 p-4 rounded-2xl bg-white border border-slate-200 shadow-2xs">
-          <div className="w-12 h-12 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
-            <RefreshCcw className="w-6 h-6" />
-          </div>
-          <div>
-            <h4 className="text-sm font-bold text-slate-900">Đổi Trả Trong 7 Ngày</h4>
-            <p className="text-xs text-slate-500">Hỗ trợ 1-đổi-1 nếu lỗi in ấn</p>
-          </div>
-        </div>
+      {/* 4-Column Service Assurance Strip */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        {[
+          {
+            icon: <ShieldCheck className="w-5 h-5" />,
+            title: '100% Sách Bản Quyền',
+            desc: 'Nhập trực tiếp từ các NXB uy tín',
+          },
+          {
+            icon: <Truck className="w-5 h-5" />,
+            title: 'Miễn Phí Vận Chuyển',
+            desc: 'Cho mọi đơn hàng từ 300.000 ₫',
+          },
+          {
+            icon: <RefreshCcw className="w-5 h-5" />,
+            title: 'Đổi Trả Trong 7 Ngày',
+            desc: 'Hỗ trợ 1-đổi-1 nếu có lỗi in ấn',
+          },
+          {
+            icon: <Award className="w-5 h-5" />,
+            title: 'Tích Điểm Thành Viên',
+            desc: 'Đổi điểm giảm giá & thăng hạng',
+          },
+        ].map((item) => (
+          <Card key={item.title} className="flex items-center gap-3.5 p-4">
+            <div className="w-10 h-10 rounded-lg bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center shrink-0">
+              {item.icon}
+            </div>
+            <div className="min-w-0">
+              <h4 className="text-xs sm:text-sm font-bold text-slate-900 truncate">{item.title}</h4>
+              <p className="text-2xs text-slate-500 mt-0.5 truncate">{item.desc}</p>
+            </div>
+          </Card>
+        ))}
       </section>
 
-      {/* Best Sellers Section */}
+      {/* Quick Category Pills + Authors/Publishers Shortcuts */}
+      {categories.length > 0 && (
+        <section className="space-y-3.5">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <h2 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-blue-600" /> Danh mục nổi bật
+            </h2>
+            <div className="flex items-center gap-4 text-xs font-semibold">
+              <Link
+                to="/authors"
+                className="inline-flex items-center gap-1.5 text-slate-600 hover:text-blue-600 transition-colors duration-150"
+              >
+                <Users className="w-3.5 h-3.5" /> Tác giả
+              </Link>
+              <Link
+                to="/publishers"
+                className="inline-flex items-center gap-1.5 text-slate-600 hover:text-blue-600 transition-colors duration-150"
+              >
+                <Building2 className="w-3.5 h-3.5" /> Nhà xuất bản
+              </Link>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {categories.slice(0, 12).map((cat) => (
+              <Link
+                key={cat.id}
+                to={`/books?categorySlug=${encodeURIComponent(cat.slug)}`}
+                className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:border-blue-400 hover:text-blue-600 hover:bg-blue-50/70 transition-colors duration-150"
+              >
+                <span>{cat.name}</span>
+                {cat.bookCount > 0 && (
+                  <span className="text-3xs font-bold px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500 tabular-nums">
+                    {cat.bookCount}
+                  </span>
+                )}
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Best Sellers Shelf */}
       <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 bg-rose-50 text-rose-600 rounded-lg">
-              <TrendingUp className="w-5 h-5" />
+        <div className="flex items-end justify-between gap-4 border-b border-slate-200 pb-3.5">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 bg-blue-50 border border-blue-100 text-blue-600 rounded-lg flex items-center justify-center shrink-0">
+              <TrendingUp className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-lg sm:text-xl font-black text-slate-900">Sách Bán Chạy Nhất</h2>
-              <p className="text-xs text-slate-500">Những tác phẩm được độc giả đón đọc nhiều nhất</p>
+              <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+                Sách bán chạy
+              </h2>
+              <p className="text-xs text-slate-500">
+                Những tác phẩm được độc giả BookHub yêu thích nhất
+              </p>
             </div>
           </div>
           <Link
-            to="/books?sortBy=best-seller"
-            className="text-xs sm:text-sm font-bold text-blue-600 hover:underline flex items-center gap-1"
+            to="/books?sort=soldCount,desc"
+            className="text-xs font-semibold text-blue-600 hover:text-blue-700 inline-flex items-center gap-1 shrink-0 transition-colors duration-150"
           >
-            Xem tất cả <ArrowRight className="w-4 h-4" />
+            Xem tất cả <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
           {isLoadingBestSellers
             ? Array.from({ length: 5 }).map((_, i) => <BookCardSkeleton key={i} />)
-            : bestSellers.slice(0, 5).map((book) => <BookCard key={book.id} book={book} />)}
+            : bestSellers
+                .slice(0, 10)
+                .map((book) => (
+                  <BookCard key={book.id} book={book} onAddToCart={handleAddToCart} />
+                ))}
         </div>
       </section>
 
-      {/* New Arrivals Section */}
+      {/* New Arrivals Shelf */}
       <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 bg-emerald-50 text-emerald-600 rounded-lg">
-              <Sparkles className="w-5 h-5" />
+        <div className="flex items-end justify-between gap-4 border-b border-slate-200 pb-3.5">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 bg-blue-50 border border-blue-100 text-blue-600 rounded-lg flex items-center justify-center shrink-0">
+              <Sparkles className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-lg sm:text-xl font-black text-slate-900">Sách Mới Phát Hành</h2>
-              <p className="text-xs text-slate-500">Cập nhật những tựa sách mới lên kệ hàng tuần</p>
+              <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+                Sách mới
+              </h2>
+              <p className="text-xs text-slate-500">
+                Cập nhật liên tục các ấn phẩm mới lên kệ mỗi tuần
+              </p>
             </div>
           </div>
           <Link
-            to="/books?sortBy=newest"
-            className="text-xs sm:text-sm font-bold text-blue-600 hover:underline flex items-center gap-1"
+            to="/books?sort=createdAt,desc"
+            className="text-xs font-semibold text-blue-600 hover:text-blue-700 inline-flex items-center gap-1 shrink-0 transition-colors duration-150"
           >
-            Xem tất cả <ArrowRight className="w-4 h-4" />
+            Xem tất cả <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
           {isLoadingNewArrivals
             ? Array.from({ length: 5 }).map((_, i) => <BookCardSkeleton key={i} />)
-            : newArrivals.slice(0, 5).map((book) => <BookCard key={book.id} book={book} />)}
+            : newArrivals
+                .slice(0, 10)
+                .map((book) => (
+                  <BookCard key={book.id} book={book} onAddToCart={handleAddToCart} />
+                ))}
         </div>
       </section>
     </div>
   );
 };
-

@@ -1,124 +1,178 @@
-import React from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Heart, ShoppingCart, Trash2 } from 'lucide-react';
-import {
-  useWishlistQuery,
-  useRemoveFromWishlistMutation,
-  useAddToCartMutation,
-} from '../hooks/useCartQueries';
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Heart, Search } from 'lucide-react';
+import { useWishlistQuery, useAddToCartMutation } from '../hooks/useCartQueries';
+import { WishlistItemDto } from '../types/cart.types';
+import { BookCardDto } from '@/modules/catalog/types/catalog.types';
+import { BookCard } from '@/modules/catalog/components/BookCard';
+import { BookCardSkeleton } from '@/modules/catalog/components/BookCardSkeleton';
+import { useAuthStore } from '@/modules/auth/store/useAuthStore';
+import { useAuthModalStore } from '@/modules/auth/store/useAuthModalStore';
+import { PageHeader } from '@/components/common/PageHeader';
+import { Pagination } from '@/components/common/Pagination';
 import { EmptyState } from '@/components/common/EmptyState';
-import { Button } from '@/components/ui/Button';
-import { Badge } from '@/components/ui/Badge';
-import { formatVND } from '@/core/utils/currency';
+import { Checkbox } from '@/components/ui/Checkbox';
+import { Input } from '@/components/ui/Input';
+
+function toBookCardDto(item: WishlistItemDto): BookCardDto {
+  return {
+    id: item.id,
+    title: item.title,
+    slug: item.slug,
+    thumbnailUrl: item.thumbnailUrl,
+    authors: item.authors.map((a) => ({ id: a.id, name: a.name, slug: '' })),
+    originalPrice: item.originalPrice,
+    salePrice: item.salePrice,
+    discountPercent: item.discountPercent,
+    avgRating: item.avgRating,
+    reviewCount: item.reviewCount,
+    soldCount: 0,
+    stockStatus: item.stockStatus,
+    isBestSeller: item.isBestSeller,
+  };
+}
 
 export const WishlistPage: React.FC = () => {
   const navigate = useNavigate();
-  const { data, isLoading } = useWishlistQuery();
-  const removeMutation = useRemoveFromWishlistMutation();
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const user = useAuthStore((state) => state.user);
+  const openLoginModal = useAuthModalStore((state) => state.openLoginModal);
+
+  const [keyword, setKeyword] = useState('');
+  const [inStockOnly, setInStockOnly] = useState(false);
+  const [page, setPage] = useState(0);
+
+  const { data, isLoading } = useWishlistQuery({
+    keyword: keyword.trim() || undefined,
+    inStockOnly: inStockOnly || undefined,
+    page,
+    size: 20,
+  });
   const addToCartMutation = useAddToCartMutation();
 
-  const items = data?.items || [];
+  const handleAddToCart = (book: BookCardDto) => {
+    addToCartMutation.mutate({
+      bookId: book.id,
+      slug: book.slug,
+      quantity: 1,
+      title: book.title,
+      authorName: book.authors?.map((a) => a.name).join(', ') || '',
+      salePrice: book.salePrice,
+      listPrice: book.originalPrice,
+      primaryImageUrl: book.thumbnailUrl || '',
+      inStock: book.stockStatus !== 'OUT_OF_STOCK',
+    });
+  };
 
-  if (isLoading) {
-    return <div className="p-8 text-center text-xs text-slate-500">Đang tải danh sách yêu thích...</div>;
-  }
-
-  if (items.length === 0) {
+  if (!isAuthenticated) {
     return (
       <div className="max-w-4xl mx-auto py-12">
         <EmptyState
-          icon={<Heart className="w-10 h-10 text-rose-400 stroke-[1.5]" />}
-          title="Danh sách yêu thích đang trống"
-          description="Bạn chưa lưu cuốn sách nào vào mục yêu thích. Nhấn vào biểu tượng trái tim ở từng cuốn sách để lưu lại."
-          actionLabel="Khám phá sách hay"
-          onAction={() => navigate('/books')}
+          icon={<Heart className="w-6 h-6" />}
+          title="Đăng nhập để xem sách yêu thích"
+          description="Lưu lại những cuốn sách yêu thích để theo dõi giá bán và mua sắm nhanh chóng."
+          actionLabel="Đăng nhập"
+          onAction={() => openLoginModal({ mode: 'login', redirectUrl: '/wishlist' })}
         />
       </div>
     );
   }
 
+  if (user && user.role !== 'CUSTOMER') {
+    return (
+      <div className="max-w-4xl mx-auto py-12">
+        <EmptyState
+          icon={<Heart className="w-6 h-6" />}
+          title="Tính năng dành cho khách hàng"
+          description="Tài khoản quản trị không sử dụng danh sách yêu thích."
+          actionLabel="Về trang quản trị"
+          onAction={() => navigate('/admin/dashboard')}
+        />
+      </div>
+    );
+  }
+
+  const items = data?.items || [];
+  const pageMeta = data?.page;
+  const totalCount = pageMeta?.totalElements ?? items.length;
+
   return (
-    <div className="max-w-6xl mx-auto space-y-6 pb-16">
-      <div className="pb-4 border-b border-slate-200">
-        <h1 className="text-xl sm:text-2xl font-black text-slate-900">
-          Danh Sách Sách Yêu Thích ({items.length})
-        </h1>
-        <p className="text-xs text-slate-500 mt-1">
-          Lưu trữ tối đa 200 tác phẩm bạn quan tâm để mua sắm sau này
-        </p>
-      </div>
-
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-        {items.map((item) => (
-          <div
-            key={item.id}
-            className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-3 shadow-2xs group hover:border-rose-300 transition-colors"
-          >
-            <div>
-              <div className="aspect-3/4 rounded-lg overflow-hidden bg-slate-100 mb-2 relative">
-                <Link to={`/books/${item.bookId}`}>
-                  <img
-                    src={item.primaryImageUrl || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=400'}
-                    alt={item.title}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                  />
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => removeMutation.mutate(item.bookId)}
-                  className="absolute top-2 right-2 p-1.5 rounded-full bg-white/90 text-rose-500 hover:bg-rose-50 shadow-xs cursor-pointer"
-                  aria-label="Xóa khỏi yêu thích"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              <p className="text-2xs text-slate-400 truncate">{item.authorName}</p>
-              <Link to={`/books/${item.bookId}`}>
-                <h4 className="text-xs font-bold text-slate-800 line-clamp-2 hover:text-blue-600">
-                  {item.title}
-                </h4>
-              </Link>
+    <div className="space-y-6 pb-12">
+      <PageHeader
+        title="Sách yêu thích"
+        description={`${totalCount.toLocaleString('vi-VN')} tác phẩm đã lưu`}
+        actions={
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="w-56">
+              <Input
+                value={keyword}
+                onChange={(e) => {
+                  setKeyword(e.target.value);
+                  setPage(0);
+                }}
+                placeholder="Tìm trong yêu thích..."
+                leftIcon={<Search className="w-4 h-4" />}
+              />
             </div>
-
-            <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between">
-              <div>
-                <div className="text-xs sm:text-sm font-extrabold text-blue-600">
-                  {formatVND(item.salePrice)}
-                </div>
-                {!item.inStock && (
-                  <Badge variant="destructive" size="sm">
-                    Hết hàng
-                  </Badge>
-                )}
-              </div>
-
-              <Button
-                variant="secondary"
-                size="icon"
-                className="h-8 w-8 text-blue-600 hover:bg-blue-50"
-                disabled={!item.inStock}
-                onClick={() =>
-                  addToCartMutation.mutate({
-                    bookId: item.bookId,
-                    quantity: 1,
-                    title: item.title,
-                    authorName: item.authorName,
-                    salePrice: item.salePrice,
-                    listPrice: item.listPrice,
-                    primaryImageUrl: item.primaryImageUrl,
-                    inStock: item.inStock,
-                  })
-                }
-                aria-label={`Thêm ${item.title} vào giỏ hàng`}
-              >
-                <ShoppingCart className="w-4 h-4" />
-              </Button>
-            </div>
+            <Checkbox
+              checked={inStockOnly}
+              onChange={(e) => {
+                setInStockOnly(e.target.checked);
+                setPage(0);
+              }}
+              label="Chỉ sách còn hàng"
+            />
           </div>
-        ))}
-      </div>
+        }
+      />
+
+      {isLoading ? (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((idx) => (
+            <BookCardSkeleton key={idx} />
+          ))}
+        </div>
+      ) : items.length === 0 ? (
+        <EmptyState
+          icon={<Heart className="w-6 h-6" />}
+          title={
+            keyword || inStockOnly
+              ? 'Không tìm thấy sách yêu thích phù hợp'
+              : 'Danh sách yêu thích đang trống'
+          }
+          description={
+            keyword || inStockOnly
+              ? 'Thử xóa từ khóa hoặc bỏ lọc còn hàng để xem toàn bộ danh sách.'
+              : 'Nhấn biểu tượng trái tim ở từng cuốn sách để lưu lại tại đây.'
+          }
+          actionLabel={keyword || inStockOnly ? 'Xóa bộ lọc' : 'Xem kho sách'}
+          onAction={() => {
+            if (keyword || inStockOnly) {
+              setKeyword('');
+              setInStockOnly(false);
+              setPage(0);
+            } else {
+              navigate('/books');
+            }
+          }}
+        />
+      ) : (
+        <>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+            {items.map((item) => (
+              <BookCard
+                key={item.id}
+                book={toBookCardDto(item)}
+                onAddToCart={handleAddToCart}
+              />
+            ))}
+          </div>
+
+          {pageMeta && pageMeta.totalPages > 1 && (
+            <Pagination page={pageMeta} onPageChange={(p) => setPage(p)} />
+          )}
+        </>
+      )}
     </div>
   );
 };
-

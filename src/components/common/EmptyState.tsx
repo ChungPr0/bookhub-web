@@ -23,21 +23,19 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   return (
     <div
       className={cn(
-        'flex flex-col items-center justify-center text-center p-8 md:p-12 rounded-xl border border-dashed border-slate-300 bg-white/50',
+        'flex flex-col items-center justify-center text-center px-6 py-10 md:py-12 rounded-xl border border-dashed border-slate-200 bg-white',
         className
       )}
     >
-      <div className="w-14 h-14 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center mb-4 shadow-2xs">
-        {icon || <PackageOpen className="w-7 h-7 stroke-[1.5]" />}
+      <div className="w-12 h-12 rounded-xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center mb-3">
+        {icon || <PackageOpen className="w-6 h-6 stroke-[1.75]" />}
       </div>
-      <h4 className="text-base font-bold text-slate-800 mb-1.5">{title}</h4>
+      <h4 className="text-sm sm:text-base font-bold text-slate-900 mb-1">{title}</h4>
       {description && (
-        <p className="text-xs text-slate-500 max-w-sm mb-6 leading-relaxed">
-          {description}
-        </p>
+        <p className="text-xs text-slate-500 max-w-sm mb-4 leading-relaxed">{description}</p>
       )}
       {actionLabel && onAction && (
-        <Button variant="primary" size="sm" onClick={onAction}>
+        <Button variant="primary" onClick={onAction}>
           {actionLabel}
         </Button>
       )}

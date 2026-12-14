@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, MapPin, Edit3, Trash2, CheckCircle2 } from 'lucide-react';
+import { Plus, MapPin, Edit3, Trash2, CheckCircle2, Star } from 'lucide-react';
 import {
   useUserAddressesQuery,
   useCreateAddressMutation,
@@ -10,11 +10,15 @@ import {
 import { AddressModal } from '../components/AddressModal';
 import { AddressDto } from '../types/user.types';
 import { AddressFormData } from '../schemas/userSchemas';
+import { PageHeader } from '@/components/common/PageHeader';
 import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { ConfirmModal } from '@/components/common/ConfirmModal';
 import { EmptyState } from '@/components/common/EmptyState';
 import { maskPhone } from '@/core/utils/masking';
+import { cn } from '@/core/utils/cn';
 
 export const AddressListPage: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -23,7 +27,7 @@ export const AddressListPage: React.FC = () => {
 
   const { data: addresses = [], isLoading } = useUserAddressesQuery();
   const createMutation = useCreateAddressMutation();
-  const updateMutation = useUpdateAddressMutation(editingAddress?.id || 0);
+  const updateMutation = useUpdateAddressMutation();
   const deleteMutation = useDeleteAddressMutation();
   const setDefaultMutation = useSetDefaultAddressMutation();
 
@@ -39,9 +43,12 @@ export const AddressListPage: React.FC = () => {
 
   const handleSubmitModal = (data: AddressFormData) => {
     if (editingAddress) {
-      updateMutation.mutate(data, {
-        onSuccess: () => setIsModalOpen(false),
-      });
+      updateMutation.mutate(
+        { id: editingAddress.id, payload: data },
+        {
+          onSuccess: () => setIsModalOpen(false),
+        }
+      );
     } else {
       createMutation.mutate(data, {
         onSuccess: () => setIsModalOpen(false),
@@ -49,107 +56,138 @@ export const AddressListPage: React.FC = () => {
     }
   };
 
+  const handleConfirmDelete = () => {
+    if (deletingId !== null) {
+      deleteMutation.mutate(deletingId, {
+        onSuccess: () => setDeletingId(null),
+      });
+    }
+  };
+
+  const isMaxCapacity = addresses.length >= 10;
+
   if (isLoading) {
-    return <div className="p-8 text-center text-xs text-slate-500">Đang tải sổ địa chỉ...</div>;
+    return (
+      <div className="space-y-5">
+        <div className="space-y-2 pb-4 border-b border-slate-200">
+          <Skeleton className="h-7 w-44" />
+          <Skeleton className="h-4 w-64" />
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Skeleton className="h-36 w-full rounded-xl" />
+          <Skeleton className="h-36 w-full rounded-xl" />
+        </div>
+      </div>
+    );
   }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6 pb-16">
-      <div className="flex items-center justify-between pb-4 border-b border-slate-200">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-black text-slate-900">Sổ Địa Chỉ Nhận Hàng</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Quản lý tối đa 10 địa chỉ nhận hàng để thanh toán nhanh hơn
-          </p>
-        </div>
-        <Button
-          size="sm"
-          onClick={handleOpenCreate}
-          disabled={addresses.length >= 10}
-          leftIcon={<Plus className="w-4 h-4" />}
-        >
-          Thêm địa chỉ mới
-        </Button>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        title="Sổ địa chỉ"
+        description={`Đã lưu ${addresses.length}/10 địa chỉ nhận hàng.`}
+        actions={
+          <Button
+            onClick={handleOpenCreate}
+            disabled={isMaxCapacity}
+            leftIcon={<Plus className="w-4 h-4" />}
+          >
+            Thêm địa chỉ
+          </Button>
+        }
+      />
 
       {addresses.length === 0 ? (
         <EmptyState
-          icon={<MapPin className="w-10 h-10 text-slate-400 stroke-[1.5]" />}
-          title="Chưa có địa chỉ nhận hàng"
-          description="Thêm địa chỉ của bạn để tiện lợi đặt hàng và nhận sách tại nhà."
-          actionLabel="Thêm địa chỉ ngay"
+          icon={<MapPin className="w-6 h-6" />}
+          title="Chưa có địa chỉ"
+          description="Thêm địa chỉ nhận hàng để đặt sách nhanh hơn."
+          actionLabel="Thêm địa chỉ"
           onAction={handleOpenCreate}
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {addresses.map((addr) => (
-            <div
-              key={addr.id}
-              className={`p-5 rounded-2xl border transition-all flex flex-col justify-between space-y-4 ${
-                addr.isDefault
-                  ? 'border-blue-500 bg-blue-50/20 shadow-xs'
-                  : 'border-slate-200 bg-white hover:border-slate-300'
-              }`}
-            >
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <h4 className="text-sm font-bold text-slate-900">{addr.recipientName}</h4>
-                    {addr.isDefault && <Badge variant="info">Mặc định</Badge>}
-                  </div>
-                  <span className="text-xs font-mono text-slate-500">{maskPhone(addr.phone)}</span>
-                </div>
+          {addresses.map((addr) => {
+            const name = addr.receiverName || addr.recipientName || 'Người nhận';
+            const phone = addr.receiverPhone || addr.phone || '';
+            const fullAddr =
+              addr.fullAddress ||
+              [addr.detailAddress, addr.ward, addr.district, addr.province]
+                .filter(Boolean)
+                .join(', ');
 
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  {addr.detailAddress}, {addr.ward}, {addr.district}, {addr.province}
-                </p>
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                {!addr.isDefault ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setDefaultMutation.mutate(addr.id)}
-                    isLoading={setDefaultMutation.isPending}
-                    className="text-xs text-slate-500 hover:text-blue-600 p-0 h-auto"
-                  >
-                    Thiết lập mặc định
-                  </Button>
-                ) : (
-                  <span className="text-2xs text-emerald-600 font-semibold flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Địa chỉ mặc định
-                  </span>
+            return (
+              <Card
+                key={addr.id}
+                className={cn(
+                  'p-4 flex flex-col justify-between gap-4',
+                  addr.isDefault && 'border-blue-600 bg-blue-50/20'
                 )}
+              >
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <h4 className="text-sm font-bold text-slate-900 truncate">{name}</h4>
+                      {addr.isDefault && (
+                        <Badge variant="info" size="sm">
+                          <CheckCircle2 className="w-3 h-3" /> Mặc định
+                        </Badge>
+                      )}
+                    </div>
+                    <span className="text-xs font-mono text-slate-500 whitespace-nowrap shrink-0">
+                      {maskPhone(phone)}
+                    </span>
+                  </div>
 
-                <div className="flex items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 text-slate-400 hover:text-blue-600"
-                    onClick={() => handleOpenEdit(addr)}
-                    aria-label="Sửa địa chỉ"
-                  >
-                    <Edit3 className="w-4 h-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 text-slate-400 hover:text-rose-600"
-                    disabled={addr.isDefault}
-                    onClick={() => setDeletingId(addr.id)}
-                    aria-label="Xóa địa chỉ"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </Button>
+                  <p className="text-xs text-slate-600 leading-relaxed">{fullAddr}</p>
                 </div>
-              </div>
-            </div>
-          ))}
+
+                <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
+                  <div>
+                    {!addr.isDefault && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setDefaultMutation.mutate(addr.id)}
+                        disabled={setDefaultMutation.isPending}
+                        leftIcon={<Star className="w-3.5 h-3.5" />}
+                      >
+                        Đặt mặc định
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => handleOpenEdit(addr)}
+                      title="Sửa"
+                      aria-label="Sửa địa chỉ"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => setDeletingId(addr.id)}
+                      className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                      title="Xóa"
+                      aria-label="Xóa địa chỉ"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  </div>
+                </div>
+              </Card>
+            );
+          })}
         </div>
       )}
 
-      {/* Address Create / Edit Modal */}
       <AddressModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
@@ -158,23 +196,17 @@ export const AddressListPage: React.FC = () => {
         isLoading={createMutation.isPending || updateMutation.isPending}
       />
 
-      {/* Delete Confirm Modal */}
       <ConfirmModal
         isOpen={deletingId !== null}
         onClose={() => setDeletingId(null)}
-        onConfirm={() => {
-          if (deletingId) {
-            deleteMutation.mutate(deletingId);
-            setDeletingId(null);
-          }
-        }}
-        title="Xóa địa chỉ nhận hàng"
-        description="Bạn có chắc chắn muốn xóa địa chỉ này khỏi sổ địa chỉ không?"
+        onConfirm={handleConfirmDelete}
+        title="Xóa địa chỉ"
+        description="Bạn có chắc muốn xóa địa chỉ này?"
+        confirmLabel="Xóa"
+        cancelLabel="Hủy"
         variant="destructive"
-        confirmLabel="Xóa địa chỉ"
         isLoading={deleteMutation.isPending}
       />
     </div>
   );
 };
-

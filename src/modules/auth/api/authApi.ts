@@ -1,4 +1,5 @@
 import { axiosClient } from '@/core/http/axiosClient';
+import { tokenManager } from '@/core/http/tokenManager';
 import {
   AuthUserInfo,
   ChangePasswordRequest,
@@ -30,8 +31,10 @@ export const authApi = {
     return res.data;
   },
 
-  logout: async (): Promise<void> => {
-    await axiosClient.post<null>('/auth/logout');
+  logout: async (refreshToken?: string | null): Promise<void> => {
+    const tokenToRevoke = refreshToken ?? tokenManager.getRefreshToken();
+    if (!tokenToRevoke) return;
+    await axiosClient.post<null>('/auth/logout', { refreshToken: tokenToRevoke });
   },
 
   logoutAll: async (): Promise<void> => {

@@ -1,214 +1,257 @@
 import React, { useState } from 'react';
-import { Search, Eye } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Search, Eye, AlertCircle } from 'lucide-react';
 import {
-  useAdminOrdersQuery,
-  useUpdateAdminOrderStatusMutation,
-} from '../../hooks/useOrderQueries';
-import { OrderStatus } from '../../types/order.types';
+  useAdminOrderListQuery,
+  useAdminOrderStatusCountsQuery,
+} from '../../hooks/useAdminOrderQueries';
+import { OrderStatus, PaymentMethodCode, PaymentStatus } from '../../types/order.types';
 import { PageHeader } from '@/components/common/PageHeader';
-import { Pagination } from '@/components/common/Pagination';
-import { EmptyState } from '@/components/common/EmptyState';
-import { Badge } from '@/components/ui/Badge';
+import { FilterBar } from '@/components/common/FilterBar';
+import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
+import { Tabs, TabOption } from '@/components/ui/Tabs';
+import {
+  DataTableContainer,
+  Table,
+  TableHeader,
+  TableHead,
+  TableBody,
+  TableRow,
+  TableCell,
+} from '@/components/ui/Table';
 import { formatVND } from '@/core/utils/currency';
 import { formatVNDateTime } from '@/core/utils/dateTime';
 
+type OrderStatusTabKey = 'ALL' | OrderStatus;
+
+const STATUS_TABS: Array<{
+  key: OrderStatusTabKey;
+  label: string;
+  countKey: OrderStatusTabKey;
+}> = [
+  { key: 'ALL', label: 'Tất cả', countKey: 'ALL' },
+  { key: 'PENDING', label: 'Chờ xác nhận', countKey: 'PENDING' },
+  { key: 'CONFIRMED', label: 'Đã xác nhận', countKey: 'CONFIRMED' },
+  { key: 'SHIPPING', label: 'Đang giao', countKey: 'SHIPPING' },
+  { key: 'COMPLETED', label: 'Hoàn thành', countKey: 'COMPLETED' },
+  { key: 'CANCELLED', label: 'Đã hủy', countKey: 'CANCELLED' },
+  { key: 'RETURNED', label: 'Trả hàng', countKey: 'RETURNED' },
+];
+
 export const AdminOrderListPage: React.FC = () => {
-  const [search, setSearch] = useState('');
+  const [keyword, setKeyword] = useState('');
   const [status, setStatus] = useState<OrderStatus | undefined>();
+  const [paymentStatus, setPaymentStatus] = useState<PaymentStatus | undefined>();
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodCode | undefined>();
   const [page, setPage] = useState(0);
 
-  const { data, isLoading } = useAdminOrdersQuery({
-    search: search || undefined,
+  const { data, isLoading } = useAdminOrderListQuery({
+    keyword: keyword.trim() || undefined,
     status,
+    paymentStatus,
+    paymentMethod,
     page,
-    size: 10,
+    size: 15,
   });
-
-  const updateStatusMutation = useUpdateAdminOrderStatusMutation();
+  const { data: counts } = useAdminOrderStatusCountsQuery();
 
   const orders = data?.items || [];
   const pageMetadata = data?.page;
+  const attention = counts?.needsAttention;
 
-  const getStatusBadge = (s: OrderStatus) => {
-    switch (s) {
-      case 'PENDING':
-        return <Badge variant="warning">Chờ xử lý</Badge>;
-      case 'CONFIRMED':
-        return <Badge variant="info">Đã xác nhận</Badge>;
-      case 'SHIPPING':
-        return <Badge className="bg-purple-50 text-purple-700 border-purple-200">Đang giao</Badge>;
-      case 'DELIVERED':
-        return <Badge variant="success">Hoàn thành</Badge>;
-      case 'CANCELLED':
-        return <Badge variant="destructive">Đã hủy</Badge>;
-      default:
-        return <Badge>{s}</Badge>;
-    }
-  };
+  const tabOptions: TabOption<OrderStatusTabKey>[] = STATUS_TABS.map((t) => ({
+    key: t.key,
+    label: t.label,
+    count: counts?.[t.countKey],
+  }));
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
-        title="Quản Lý Đơn Hàng"
-        description="Theo dõi toàn bộ đơn hàng, phê duyệt và cập nhật trạng thái vận chuyển"
+        title="Quản lý đơn hàng"
+        description="Tra cứu, xác nhận đơn hàng, duyệt chuyển khoản và xử lý trả hàng / hoàn tiền"
+      />
+
+      {/* Needs Attention Alerts */}
+      {attention && (attention.unpaidBankTransfer > 0 || attention.refundPending > 0) && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {attention.unpaidBankTransfer > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setPaymentMethod('BANK_TRANSFER');
+                setPaymentStatus('UNPAID');
+                setStatus(undefined);
+                setPage(0);
+              }}
+              className="flex items-center justify-between p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 hover:bg-amber-100/80 transition-colors duration-150 cursor-pointer text-left"
+            >
+              <div className="flex items-center gap-2.5 text-xs">
+                <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
+                <div>
+                  <p className="font-bold">Đơn chuyển khoản chờ duyệt tiền</p>
+                  <p className="text-2xs text-amber-700">Bấm để lọc nhanh các đơn cần xác nhận</p>
+                </div>
+              </div>
+              <span className="text-lg font-bold tabular-nums">{attention.unpaidBankTransfer}</span>
+            </button>
+          )}
+          {attention.refundPending > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setPaymentStatus('REFUND_PENDING');
+                setPaymentMethod(undefined);
+                setStatus(undefined);
+                setPage(0);
+              }}
+              className="flex items-center justify-between p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 hover:bg-rose-100/80 transition-colors duration-150 cursor-pointer text-left"
+            >
+              <div className="flex items-center gap-2.5 text-xs">
+                <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
+                <div>
+                  <p className="font-bold">Đơn đang chờ hoàn tiền</p>
+                  <p className="text-2xs text-rose-700">Bấm để lọc nhanh các đơn chờ hoàn tiền</p>
+                </div>
+              </div>
+              <span className="text-lg font-bold tabular-nums">{attention.refundPending}</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Status Tabs with Counts */}
+      <Tabs
+        tabs={tabOptions}
+        activeKey={status ?? 'ALL'}
+        onChange={(key) => {
+          setStatus(key === 'ALL' ? undefined : key);
+          setPage(0);
+        }}
+        variant="pills"
       />
 
       {/* Filter bar */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-white p-4 rounded-xl border border-slate-200">
-        <div className="w-full sm:w-72">
+      <FilterBar>
+        <div className="flex-1 min-w-[220px]">
           <Input
-            placeholder="Tìm theo mã đơn hàng..."
-            value={search}
+            placeholder="Tìm mã đơn, tên hoặc SĐT người nhận..."
+            value={keyword}
             onChange={(e) => {
-              setSearch(e.target.value);
+              setKeyword(e.target.value);
               setPage(0);
             }}
             leftIcon={<Search className="w-4 h-4" />}
           />
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <span className="text-xs font-semibold text-slate-600 shrink-0">Trạng thái:</span>
+        <div className="w-full sm:w-52">
           <Select
-            value={status || ''}
+            value={paymentStatus || ''}
             onChange={(e) => {
-              setStatus((e.target.value as OrderStatus) || undefined);
+              setPaymentStatus((e.target.value as PaymentStatus) || undefined);
               setPage(0);
             }}
-            className="w-44 h-9 text-xs"
             options={[
-              { label: 'Tất cả trạng thái', value: '' },
-              { label: 'Chờ xử lý (PENDING)', value: 'PENDING' },
-              { label: 'Đã xác nhận (CONFIRMED)', value: 'CONFIRMED' },
-              { label: 'Đang vận chuyển (SHIPPING)', value: 'SHIPPING' },
-              { label: 'Đã giao hàng (DELIVERED)', value: 'DELIVERED' },
-              { label: 'Đã hủy (CANCELLED)', value: 'CANCELLED' },
+              { label: 'Tất cả thanh toán', value: '' },
+              { label: 'Chưa thanh toán', value: 'UNPAID' },
+              { label: 'Đã thanh toán', value: 'PAID' },
+              { label: 'Chờ hoàn tiền', value: 'REFUND_PENDING' },
+              { label: 'Đã hoàn tiền', value: 'REFUNDED' },
+              { label: 'Thất bại', value: 'FAILED' },
             ]}
           />
         </div>
-      </div>
+
+        <div className="w-full sm:w-48">
+          <Select
+            value={paymentMethod || ''}
+            onChange={(e) => {
+              setPaymentMethod((e.target.value as PaymentMethodCode) || undefined);
+              setPage(0);
+            }}
+            options={[
+              { label: 'Tất cả phương thức', value: '' },
+              { label: 'COD', value: 'COD' },
+              { label: 'Chuyển khoản', value: 'BANK_TRANSFER' },
+              { label: 'VNPAY', value: 'VNPAY' },
+            ]}
+          />
+        </div>
+      </FilterBar>
 
       {/* Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-        {isLoading ? (
-          <div className="p-8 text-center text-xs text-slate-500">Đang tải danh sách đơn hàng...</div>
-        ) : orders.length === 0 ? (
-          <EmptyState
-            title="Không tìm thấy đơn hàng nào"
-            description="Chưa có đơn hàng nào phù hợp với bộ lọc hiện tại."
-          />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-600">
-              <thead className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 uppercase tracking-wider">
-                <tr>
-                  <th className="py-3 px-4">Mã đơn</th>
-                  <th className="py-3 px-4">Khách hàng</th>
-                  <th className="py-3 px-4">Ngày đặt</th>
-                  <th className="py-3 px-4 text-right">Tổng tiền</th>
-                  <th className="py-3 px-4 text-center">Thanh toán</th>
-                  <th className="py-3 px-4 text-center">Trạng thái</th>
-                  <th className="py-3 px-4 text-right">Chuyển trạng thái</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {orders.map((ord) => (
-                  <tr key={ord.id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="py-3 px-4 font-mono font-bold text-slate-900">
-                      #{ord.orderCode}
-                    </td>
-                    <td className="py-3 px-4">
-                      <p className="font-bold text-slate-900">{ord.customerName}</p>
-                      <p className="text-2xs text-slate-400">{ord.customerPhone}</p>
-                    </td>
-                    <td className="py-3 px-4">{formatVNDateTime(ord.createdAt)}</td>
-                    <td className="py-3 px-4 text-right font-extrabold text-blue-600">
-                      {formatVND(ord.finalAmount)}
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      <Badge variant="outline" size="sm">
-                        {ord.paymentStatus}
-                      </Badge>
-                    </td>
-                    <td className="py-3 px-4 text-center">{getStatusBadge(ord.status)}</td>
-                    <td className="py-3 px-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {ord.status === 'PENDING' && (
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            className="h-7 text-xs"
-                            onClick={() =>
-                              updateStatusMutation.mutate({
-                                orderCode: ord.orderCode,
-                                status: 'CONFIRMED',
-                              })
-                            }
-                            isLoading={updateStatusMutation.isPending}
-                          >
-                            Xác nhận
-                          </Button>
-                        )}
-                        {ord.status === 'CONFIRMED' && (
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            className="h-7 text-xs bg-purple-50 text-purple-700 hover:bg-purple-100"
-                            onClick={() =>
-                              updateStatusMutation.mutate({
-                                orderCode: ord.orderCode,
-                                status: 'SHIPPING',
-                              })
-                            }
-                            isLoading={updateStatusMutation.isPending}
-                          >
-                            Giao bưu tá
-                          </Button>
-                        )}
-                        {ord.status === 'SHIPPING' && (
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            className="h-7 text-xs bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                            onClick={() =>
-                              updateStatusMutation.mutate({
-                                orderCode: ord.orderCode,
-                                status: 'DELIVERED',
-                              })
-                            }
-                            isLoading={updateStatusMutation.isPending}
-                          >
-                            Hoàn tất
-                          </Button>
-                        )}
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7 text-slate-400 hover:text-blue-600"
-                          onClick={() => (window.location.href = `/me/orders/${ord.orderCode}`)}
-                          aria-label="Xem chi tiết"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {pageMetadata && pageMetadata.totalPages > 1 && (
-          <div className="p-4 border-t border-slate-100">
-            <Pagination page={pageMetadata} onPageChange={(p) => setPage(p)} />
-          </div>
-        )}
-      </div>
+      <DataTableContainer
+        isLoading={isLoading}
+        isEmpty={orders.length === 0}
+        skeletonColumns={8}
+        skeletonRows={8}
+        emptyTitle="Không tìm thấy đơn hàng nào"
+        emptyDescription="Chưa có đơn hàng nào phù hợp với bộ lọc hiện tại."
+        page={pageMetadata}
+        onPageChange={(p) => setPage(p)}
+      >
+        <Table>
+          <TableHeader>
+            <tr>
+              <TableHead>Mã đơn</TableHead>
+              <TableHead>Người nhận</TableHead>
+              <TableHead>Ngày đặt</TableHead>
+              <TableHead className="text-right">SL</TableHead>
+              <TableHead className="text-right">Tổng tiền</TableHead>
+              <TableHead className="text-center">Thanh toán</TableHead>
+              <TableHead className="text-center">Trạng thái</TableHead>
+              <TableHead className="text-right">Thao tác</TableHead>
+            </tr>
+          </TableHeader>
+          <TableBody className="tabular-nums text-xs">
+            {orders.map((ord) => (
+              <TableRow key={ord.id}>
+                <TableCell className="font-mono font-bold text-slate-900">
+                  <Link
+                    to={`/admin/orders/${ord.id}`}
+                    className="hover:text-blue-600 transition-colors duration-150"
+                  >
+                    #{ord.orderCode}
+                  </Link>
+                </TableCell>
+                <TableCell>
+                  <p className="font-semibold text-slate-900">{ord.receiverName}</p>
+                  <p className="text-2xs font-mono text-slate-400">{ord.receiverPhone}</p>
+                </TableCell>
+                <TableCell className="whitespace-nowrap">{formatVNDateTime(ord.createdAt)}</TableCell>
+                <TableCell className="text-right font-semibold">{ord.totalQuantity}</TableCell>
+                <TableCell className="text-right font-bold text-blue-600">
+                  {formatVND(ord.finalAmount)}
+                </TableCell>
+                <TableCell className="text-center">
+                  <div className="space-y-1 flex flex-col items-center">
+                    <StatusBadge domain="payment" status={ord.paymentStatus} dot={false} />
+                    <span className="text-3xs text-slate-400">{ord.paymentMethod}</span>
+                  </div>
+                </TableCell>
+                <TableCell className="text-center">
+                  <StatusBadge domain="order" status={ord.status} />
+                </TableCell>
+                <TableCell className="text-right">
+                  <Link to={`/admin/orders/${ord.id}`}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      leftIcon={<Eye className="w-3.5 h-3.5" />}
+                    >
+                      Xử lý
+                    </Button>
+                  </Link>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </DataTableContainer>
     </div>
   );
 };
-

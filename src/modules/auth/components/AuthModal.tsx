@@ -12,13 +12,15 @@ export const AuthModal: React.FC = () => {
   const closeModal = useAuthModalStore((state) => state.closeModal);
   const navigate = useNavigate();
 
+  const isForcedPasswordChange = mode === 'forced_change_password';
+
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !isForcedPasswordChange) {
         closeModal();
       }
     },
-    [closeModal]
+    [closeModal, isForcedPasswordChange]
   );
 
   useEffect(() => {
@@ -47,30 +49,28 @@ export const AuthModal: React.FC = () => {
   };
 
   const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.target === e.currentTarget) {
+    if (e.target === e.currentTarget && !isForcedPasswordChange) {
       closeModal();
     }
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm auth-modal-overlay overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 overflow-y-auto"
       onClick={handleBackdropClick}
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-modal-title"
     >
-      <div className="relative w-full max-w-[960px] my-auto auth-modal-container">
-        <AuthShell isModal={true} onClose={closeModal}>
-          <AuthCard
-            initialMode={mode}
-            onSuccess={handleSuccess}
-            onClose={closeModal}
-            redirectUrl={redirectUrl}
-            isModal={true}
-          />
-        </AuthShell>
-      </div>
+      <AuthShell isModal={true} onClose={isForcedPasswordChange ? undefined : closeModal}>
+        <AuthCard
+          initialMode={mode}
+          onSuccess={handleSuccess}
+          onClose={closeModal}
+          redirectUrl={redirectUrl}
+          isModal={true}
+        />
+      </AuthShell>
     </div>
   );
 };

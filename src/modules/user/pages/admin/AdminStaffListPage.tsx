@@ -1,209 +1,442 @@
 import React, { useState } from 'react';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { Plus, UserCheck } from 'lucide-react';
+import { Plus, Search, Edit3, KeyRound, Lock, Unlock, Copy } from 'lucide-react';
+import { toast } from 'sonner';
 import {
-  useAdminStaffQuery,
-  useCreateAdminStaffMutation,
+  useAdminStaffsQuery,
+  useCreateStaffMutation,
+  useUpdateStaffMutation,
   useUpdateStaffRoleMutation,
-} from '../../hooks/useUserQueries';
-import { createStaffSchema, CreateStaffFormData } from '../../schemas/userSchemas';
-import { UserRole } from '@/modules/auth/store/useAuthStore';
+  useUpdateStaffStatusMutation,
+  useResetStaffPasswordMutation,
+} from '../../hooks/useAdminUserQueries';
+import { AccountStatus, AdminStaffDto, StaffRole } from '../../types/adminUser.types';
 import { PageHeader } from '@/components/common/PageHeader';
-import { EmptyState } from '@/components/common/EmptyState';
+import { FilterBar } from '@/components/common/FilterBar';
+import { StatusBadge } from '@/components/common/StatusBadge';
 import { Modal } from '@/components/ui/Modal';
-import { Badge } from '@/components/ui/Badge';
+import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
-import { formatVNDate } from '@/core/utils/dateTime';
+import { Textarea } from '@/components/ui/Textarea';
+import {
+  DataTableContainer,
+  Table,
+  TableHeader,
+  TableHead,
+  TableBody,
+  TableRow,
+  TableCell,
+} from '@/components/ui/Table';
+import { formatVNDateTime } from '@/core/utils/dateTime';
 
 export const AdminStaffListPage: React.FC = () => {
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [keyword, setKeyword] = useState('');
+  const [roleFilter, setRoleFilter] = useState<StaffRole | undefined>();
+  const [statusFilter, setStatusFilter] = useState<AccountStatus | undefined>();
+  const [page, setPage] = useState(0);
 
-  const { data: staffList = [], isLoading } = useAdminStaffQuery();
-  const createMutation = useCreateAdminStaffMutation();
-  const updateRoleMutation = useUpdateStaffRoleMutation();
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [newPhone, setNewPhone] = useState('');
+  const [newFullName, setNewFullName] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [newRole, setNewRole] = useState<StaffRole>('STAFF');
 
-  const {
-    register,
-    handleSubmit,
-    reset,
-    formState: { errors },
-  } = useForm<CreateStaffFormData>({
-    resolver: zodResolver(createStaffSchema),
-    defaultValues: {
-      fullName: '',
-      phone: '',
-      password: '',
-      role: 'STAFF',
-    },
+  const [editingStaff, setEditingStaff] = useState<AdminStaffDto | null>(null);
+  const [editFullName, setEditFullName] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+
+  const [lockTarget, setLockTarget] = useState<AdminStaffDto | null>(null);
+  const [lockReason, setLockReason] = useState('');
+
+  const [tempCreds, setTempCreds] = useState<{ phone: string; temporaryPassword: string } | null>(
+    null
+  );
+
+  const { data, isLoading } = useAdminStaffsQuery({
+    keyword: keyword.trim() || undefined,
+    role: roleFilter,
+    status: statusFilter,
+    page,
+    size: 15,
   });
 
-  const onSubmit = (data: CreateStaffFormData) => {
-    createMutation.mutate(data, {
-      onSuccess: () => {
-        reset();
-        setIsModalOpen(false);
-      },
-    });
+  const createMutation = useCreateStaffMutation();
+  const updateMutation = useUpdateStaffMutation();
+  const roleMutation = useUpdateStaffRoleMutation();
+  const statusMutation = useUpdateStaffStatusMutation();
+  const resetPwMutation = useResetStaffPasswordMutation();
+
+  const staffs = data?.items || [];
+  const pageMetadata = data?.page;
+
+  const copyPassword = (pw: string) => {
+    navigator.clipboard?.writeText(pw);
+    toast.success('Đã sao chép mật khẩu tạm');
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
-        title="Quản Lý Nhân Sự &amp; Phân Quyền"
-        description="Quản lý tài khoản nhân viên vận hành, quản lý chi nhánh và phân quyền hệ thống"
+        title="Nhân viên"
+        description="Quản lý tài khoản nội bộ, vai trò và cấp mật khẩu tạm."
         actions={
-          <Button size="sm" onClick={() => setIsModalOpen(true)} leftIcon={<Plus className="w-4 h-4" />}>
-            Thêm nhân sự mới
+          <Button
+            leftIcon={<Plus className="w-4 h-4" />}
+            onClick={() => {
+              setNewPhone('');
+              setNewFullName('');
+              setNewEmail('');
+              setNewRole('STAFF');
+              setIsCreateOpen(true);
+            }}
+          >
+            Thêm nhân viên
           </Button>
         }
       />
 
-      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-        {isLoading ? (
-          <div className="p-8 text-center text-xs text-slate-500">Đang tải danh sách nhân sự...</div>
-        ) : staffList.length === 0 ? (
-          <EmptyState
-            title="Chưa có nhân viên nào"
-            description="Bấm 'Thêm nhân sự mới' để cấp tài khoản cho nhân viên."
+      <FilterBar>
+        <div className="flex-1 min-w-[220px]">
+          <Input
+            placeholder="Tìm tên, SĐT, email..."
+            value={keyword}
+            onChange={(e) => {
+              setKeyword(e.target.value);
+              setPage(0);
+            }}
+            leftIcon={<Search className="w-4 h-4" />}
           />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-600">
-              <thead className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 uppercase tracking-wider">
-                <tr>
-                  <th className="py-3 px-4">Nhân viên</th>
-                  <th className="py-3 px-4">Số điện thoại</th>
-                  <th className="py-3 px-4">Vai trò hiện tại</th>
-                  <th className="py-3 px-4 text-center">Trạng thái</th>
-                  <th className="py-3 px-4">Ngày tạo</th>
-                  <th className="py-3 px-4 text-right">Thay đổi vai trò</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {staffList.map((s) => (
-                  <tr key={s.id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="py-3 px-4">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-7 h-7 rounded-full bg-blue-100 text-blue-700 font-bold flex items-center justify-center">
-                          {s.fullName ? s.fullName.charAt(0) : 'S'}
-                        </div>
-                        <span className="font-bold text-slate-900">{s.fullName}</span>
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 font-mono">{s.phone}</td>
-                    <td className="py-3 px-4">
-                      <Badge
-                        variant={
-                          s.role === 'ADMIN'
-                            ? 'destructive'
-                            : s.role === 'MANAGER'
-                            ? 'warning'
-                            : 'info'
+        </div>
+        <div className="w-full sm:w-44">
+          <Select
+            value={roleFilter || ''}
+            onChange={(e) => {
+              setRoleFilter((e.target.value as StaffRole) || undefined);
+              setPage(0);
+            }}
+            options={[
+              { label: 'Tất cả vai trò', value: '' },
+              { label: 'Quản trị (ADMIN)', value: 'ADMIN' },
+              { label: 'Quản lý (MANAGER)', value: 'MANAGER' },
+              { label: 'Nhân viên (STAFF)', value: 'STAFF' },
+            ]}
+          />
+        </div>
+        <div className="w-full sm:w-44">
+          <Select
+            value={statusFilter || ''}
+            onChange={(e) => {
+              setStatusFilter((e.target.value as AccountStatus) || undefined);
+              setPage(0);
+            }}
+            options={[
+              { label: 'Tất cả trạng thái', value: '' },
+              { label: 'Hoạt động', value: 'ACTIVE' },
+              { label: 'Chờ kích hoạt', value: 'UNVERIFIED' },
+              { label: 'Đã khóa', value: 'LOCKED' },
+            ]}
+          />
+        </div>
+      </FilterBar>
+
+      <DataTableContainer
+        isLoading={isLoading}
+        isEmpty={staffs.length === 0}
+        skeletonColumns={5}
+        skeletonRows={7}
+        emptyTitle="Chưa có nhân viên"
+        emptyDescription="Tạo tài khoản nhân viên mới để bắt đầu."
+        page={pageMetadata}
+        onPageChange={(p) => setPage(p)}
+      >
+        <Table>
+          <TableHeader>
+            <tr>
+              <TableHead>Nhân viên</TableHead>
+              <TableHead>Vai trò</TableHead>
+              <TableHead className="text-center">Trạng thái</TableHead>
+              <TableHead>Đăng nhập cuối</TableHead>
+              <TableHead className="text-right">Thao tác</TableHead>
+            </tr>
+          </TableHeader>
+          <TableBody className="text-xs">
+            {staffs.map((s) => (
+              <TableRow key={s.id}>
+                <TableCell>
+                  <p className="font-semibold text-slate-900">{s.fullName}</p>
+                  <p className="text-2xs font-mono text-slate-400">
+                    {s.phone} {s.email ? `• ${s.email}` : ''}
+                  </p>
+                </TableCell>
+                <TableCell>
+                  <div className="w-36">
+                    <Select
+                      value={s.role}
+                      onChange={(e) =>
+                        roleMutation.mutate({ id: s.id, role: e.target.value as StaffRole })
+                      }
+                      className="h-9 text-xs"
+                      options={[
+                        { label: 'STAFF', value: 'STAFF' },
+                        { label: 'MANAGER', value: 'MANAGER' },
+                        { label: 'ADMIN', value: 'ADMIN' },
+                      ]}
+                    />
+                  </div>
+                </TableCell>
+                <TableCell className="text-center">
+                  <StatusBadge domain="account" status={s.status} />
+                </TableCell>
+                <TableCell className="text-2xs">
+                  {s.lastLoginAt ? formatVNDateTime(s.lastLoginAt) : 'Chưa đăng nhập'}
+                </TableCell>
+                <TableCell className="text-right">
+                  <div className="flex items-center justify-end gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => {
+                        setEditingStaff(s);
+                        setEditFullName(s.fullName);
+                        setEditEmail(s.email || '');
+                      }}
+                      title="Sửa"
+                      aria-label="Sửa thông tin"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() =>
+                        resetPwMutation.mutate(s.id, {
+                          onSuccess: (res) => setTempCreds(res),
+                        })
+                      }
+                      title="Cấp lại mật khẩu"
+                      aria-label="Cấp lại mật khẩu tạm"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                    </Button>
+                    {s.status === 'LOCKED' ? (
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700"
+                        onClick={() =>
+                          statusMutation.mutate({ id: s.id, payload: { status: 'ACTIVE' } })
                         }
-                        size="sm"
+                        title="Mở khóa"
+                        aria-label="Mở khóa"
                       >
-                        {s.role}
-                      </Badge>
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      <Badge variant={s.isActive ? 'success' : 'default'} size="sm">
-                        {s.isActive ? 'Đang hoạt động' : 'Tạm khóa'}
-                      </Badge>
-                    </td>
-                    <td className="py-3 px-4">{formatVNDate(s.createdAt)}</td>
-                    <td className="py-3 px-4 text-right">
-                      <Select
-                        value={s.role}
-                        onChange={(e) =>
-                          updateRoleMutation.mutate({
-                            id: s.id,
-                            role: e.target.value as UserRole,
-                          })
-                        }
-                        className="h-8 text-2xs w-32 inline-block"
-                        options={[
-                          { label: 'STAFF (Nhân viên)', value: 'STAFF' },
-                          { label: 'MANAGER (Quản lý)', value: 'MANAGER' },
-                          { label: 'ADMIN (Quản trị)', value: 'ADMIN' },
-                        ]}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+                        <Unlock className="w-3.5 h-3.5" />
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                        onClick={() => {
+                          setLockReason('');
+                          setLockTarget(s);
+                        }}
+                        title="Khóa"
+                        aria-label="Khóa tài khoản"
+                      >
+                        <Lock className="w-3.5 h-3.5" />
+                      </Button>
+                    )}
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </DataTableContainer>
 
       {/* Create Staff Modal */}
       <Modal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        title="Thêm Nhân Sự Mới"
-        description="Cấp tài khoản nhân viên nội bộ và phân quyền truy cập hệ thống"
+        isOpen={isCreateOpen}
+        onClose={() => setIsCreateOpen(false)}
+        title="Thêm nhân viên"
+        description="Mật khẩu tạm 12 ký tự sẽ hiển thị một lần sau khi tạo."
       >
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 pt-1">
-          <Input
-            label="Họ và tên nhân viên"
-            placeholder="Nguyễn Văn A"
-            required
-            error={errors.fullName?.message}
-            {...register('fullName')}
-          />
+        <div className="space-y-4">
           <Input
             label="Số điện thoại"
-            placeholder="0988888888"
             required
-            error={errors.phone?.message}
-            {...register('phone')}
+            value={newPhone}
+            onChange={(e) => setNewPhone(e.target.value)}
+            placeholder="0911223344"
           />
           <Input
-            label="Mật khẩu khởi tạo"
-            type="password"
-            placeholder="••••••••"
+            label="Họ và tên"
             required
-            helperText="8-64 ký tự, có chữ hoa, chữ thường và số"
-            error={errors.password?.message}
-            {...register('password')}
+            value={newFullName}
+            onChange={(e) => setNewFullName(e.target.value)}
+          />
+          <Input
+            label="Email"
+            type="email"
+            placeholder="Tùy chọn"
+            value={newEmail}
+            onChange={(e) => setNewEmail(e.target.value)}
           />
           <Select
-            label="Vai trò &amp; Quyền hạn"
-            required
+            label="Vai trò"
+            value={newRole}
+            onChange={(e) => setNewRole(e.target.value as StaffRole)}
             options={[
-              { label: 'Nhân viên vận hành (STAFF)', value: 'STAFF' },
-              { label: 'Quản lý nghiệp vụ (MANAGER)', value: 'MANAGER' },
-              { label: 'Quản trị viên cấp cao (ADMIN)', value: 'ADMIN' },
+              { label: 'STAFF', value: 'STAFF' },
+              { label: 'MANAGER', value: 'MANAGER' },
+              { label: 'ADMIN', value: 'ADMIN' },
             ]}
-            error={errors.role?.message}
-            {...register('role')}
           />
-
-          <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-100">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setIsModalOpen(false)}
-              disabled={createMutation.isPending}
-            >
-              Hủy bỏ
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+            <Button variant="outline" onClick={() => setIsCreateOpen(false)}>
+              Hủy
             </Button>
             <Button
-              type="submit"
-              size="sm"
+              disabled={!newPhone.trim() || !newFullName.trim()}
               isLoading={createMutation.isPending}
-              leftIcon={<UserCheck className="w-4 h-4" />}
+              onClick={() =>
+                createMutation.mutate(
+                  {
+                    phone: newPhone.trim(),
+                    fullName: newFullName.trim(),
+                    email: newEmail.trim() || undefined,
+                    role: newRole,
+                  },
+                  {
+                    onSuccess: (res) => {
+                      setIsCreateOpen(false);
+                      setTempCreds({ phone: res.phone, temporaryPassword: res.temporaryPassword });
+                    },
+                  }
+                )
+              }
             >
-              Tạo nhân viên
+              Tạo tài khoản
             </Button>
           </div>
-        </form>
+        </div>
+      </Modal>
+
+      {/* Edit Staff Modal */}
+      <Modal
+        isOpen={Boolean(editingStaff)}
+        onClose={() => setEditingStaff(null)}
+        title="Sửa thông tin nhân viên"
+      >
+        <div className="space-y-4">
+          <Input
+            label="Họ và tên"
+            required
+            value={editFullName}
+            onChange={(e) => setEditFullName(e.target.value)}
+          />
+          <Input
+            label="Email"
+            type="email"
+            value={editEmail}
+            onChange={(e) => setEditEmail(e.target.value)}
+          />
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+            <Button variant="outline" onClick={() => setEditingStaff(null)}>
+              Hủy
+            </Button>
+            <Button
+              isLoading={updateMutation.isPending}
+              onClick={() => {
+                if (!editingStaff) return;
+                updateMutation.mutate(
+                  {
+                    id: editingStaff.id,
+                    payload: { fullName: editFullName.trim(), email: editEmail.trim() || undefined },
+                  },
+                  { onSuccess: () => setEditingStaff(null) }
+                );
+              }}
+            >
+              Lưu thay đổi
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Lock Staff Modal */}
+      <Modal
+        isOpen={Boolean(lockTarget)}
+        onClose={() => setLockTarget(null)}
+        title={`Khóa nhân viên: ${lockTarget?.fullName || ''}`}
+      >
+        <div className="space-y-4">
+          <Textarea
+            label="Lý do khóa"
+            required
+            rows={3}
+            value={lockReason}
+            onChange={(e) => setLockReason(e.target.value)}
+            placeholder="Nhập lý do khóa tài khoản..."
+          />
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+            <Button variant="outline" onClick={() => setLockTarget(null)}>
+              Hủy
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={!lockReason.trim()}
+              isLoading={statusMutation.isPending}
+              onClick={() => {
+                if (!lockTarget) return;
+                statusMutation.mutate(
+                  { id: lockTarget.id, payload: { status: 'LOCKED', reason: lockReason.trim() } },
+                  { onSuccess: () => setLockTarget(null) }
+                );
+              }}
+            >
+              Khóa tài khoản
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Temporary Password Display Modal */}
+      <Modal
+        isOpen={Boolean(tempCreds)}
+        onClose={() => setTempCreds(null)}
+        title="Mật khẩu tạm thời"
+        description="Mật khẩu chỉ hiển thị một lần. Hãy sao chép và gửi cho nhân viên."
+      >
+        {tempCreds && (
+          <div className="space-y-4 text-xs">
+            <Alert variant="warning">
+              <div className="space-y-2">
+                <p>
+                  Tài khoản: <strong className="font-mono text-sm">{tempCreds.phone}</strong>
+                </p>
+                <div className="flex items-center justify-between gap-2 bg-white rounded-lg border border-amber-200 px-3 py-2">
+                  <code className="font-mono font-bold text-sm text-slate-900">
+                    {tempCreds.temporaryPassword}
+                  </code>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => copyPassword(tempCreds.temporaryPassword)}
+                    leftIcon={<Copy className="w-3.5 h-3.5" />}
+                  >
+                    Sao chép
+                  </Button>
+                </div>
+              </div>
+            </Alert>
+            <div className="flex justify-end">
+              <Button onClick={() => setTempCreds(null)}>Đóng</Button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );
 };
-

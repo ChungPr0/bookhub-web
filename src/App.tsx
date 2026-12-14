@@ -3,7 +3,9 @@ import { BrowserRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster, toast } from 'sonner';
 import { AppRoutes } from './app/routes/AppRoutes';
+import { ScrollToTop } from './components/common/ScrollToTop';
 import { useAuthStore } from './modules/auth/store/useAuthStore';
+import { useAuthModalStore } from './modules/auth/store/useAuthModalStore';
 import { authApi } from './modules/auth/api/authApi';
 import { tokenManager } from './core/http/tokenManager';
 
@@ -26,6 +28,7 @@ const queryClient = new QueryClient({
 
 export const App: React.FC = () => {
   const setUser = useAuthStore((state) => state.setUser);
+  const setInitialized = useAuthStore((state) => state.setInitialized);
   const logout = useAuthStore((state) => state.logout);
 
   // Initialize Auth user on initial load if tokens exist
@@ -35,22 +38,30 @@ export const App: React.FC = () => {
         .getMe()
         .then((userData) => {
           setUser(userData);
+          if (userData.mustChangePassword) {
+            useAuthModalStore.getState().openModal({ mode: 'forced_change_password' });
+          }
         })
         .catch(() => {
           logout();
+          queryClient.clear();
         });
+    } else {
+      setInitialized();
     }
-  }, [setUser, logout]);
+  }, [setUser, setInitialized, logout]);
 
   // Listen to Global Interceptor Events for Silent Refresh failures
   useEffect(() => {
     const handleSessionExpired = () => {
       logout();
+      queryClient.clear();
       toast.error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại');
     };
 
     const handleUnauthorized = () => {
       logout();
+      queryClient.clear();
     };
 
     window.addEventListener('auth:session_expired', handleSessionExpired);
@@ -65,8 +76,14 @@ export const App: React.FC = () => {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
+        <ScrollToTop />
         <AppRoutes />
-        <Toaster position="top-right" richColors closeButton />
+        <Toaster
+          position="top-right"
+          richColors
+          closeButton
+          toastOptions={{ className: 'font-sans text-xs' }}
+        />
       </BrowserRouter>
     </QueryClientProvider>
   );

@@ -1,6 +1,7 @@
 import React from 'react';
-import { AlertTriangle, X } from 'lucide-react';
+import { AlertTriangle, Info } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Modal } from '@/components/ui/Modal';
 import { cn } from '@/core/utils/cn';
 
 export interface ConfirmModalProps {
@@ -22,55 +23,43 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   title,
   description,
   confirmLabel = 'Xác nhận',
-  cancelLabel = 'Hủy bỏ',
+  cancelLabel = 'Hủy',
   variant = 'primary',
   isLoading = false,
 }) => {
-  if (!isOpen) return null;
-
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-150"
+    <Modal
+      isOpen={isOpen}
+      onClose={isLoading ? () => {} : onClose}
+      maxWidth="sm"
+      closeOnBackdrop={!isLoading}
     >
-      <div
-        className={cn(
-          'w-full max-w-md rounded-2xl bg-white p-6 shadow-xl border border-slate-200 animate-in zoom-in-95 duration-150 space-y-4'
-        )}
-      >
-        <div className="flex items-start justify-between">
-          <div className="flex items-center gap-3">
-            <div
-              className={cn(
-                'w-10 h-10 rounded-full flex items-center justify-center shrink-0',
-                variant === 'destructive' ? 'bg-rose-50 text-rose-600' : 'bg-blue-50 text-blue-600'
-              )}
-            >
-              <AlertTriangle className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900">{title}</h3>
-              <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">{description}</p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            disabled={isLoading}
-            className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
-            aria-label="Đóng"
+      <div className="space-y-4">
+        <div className="flex items-start gap-3">
+          <div
+            className={cn(
+              'w-10 h-10 rounded-lg flex items-center justify-center shrink-0',
+              variant === 'destructive' ? 'bg-rose-50 text-rose-600' : 'bg-blue-50 text-blue-600'
+            )}
           >
-            <X className="w-4 h-4" />
-          </button>
+            {variant === 'destructive' ? (
+              <AlertTriangle className="w-5 h-5" />
+            ) : (
+              <Info className="w-5 h-5" />
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <h3 className="text-base font-bold text-slate-900 leading-snug">{title}</h3>
+            <p className="text-xs text-slate-500 mt-1 leading-relaxed">{description}</p>
+          </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
-          <Button variant="outline" size="sm" onClick={onClose} disabled={isLoading}>
+        <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+          <Button variant="outline" onClick={onClose} disabled={isLoading}>
             {cancelLabel}
           </Button>
           <Button
             variant={variant === 'destructive' ? 'destructive' : 'primary'}
-            size="sm"
             onClick={onConfirm}
             isLoading={isLoading}
           >
@@ -78,6 +67,6 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
           </Button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 };

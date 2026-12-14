@@ -1,4 +1,5 @@
 import React from 'react';
+import { ChevronDown } from 'lucide-react';
 import { cn } from '@/core/utils/cn';
 
 export interface SelectOption {
@@ -21,7 +22,11 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
     return (
       <div className="w-full space-y-1.5">
         {label && (
-          <label htmlFor={selectId} className="block text-xs font-semibold text-slate-700">
+          <label
+            htmlFor={selectId}
+            className="block text-xs font-semibold text-slate-700 truncate"
+            title={label}
+          >
             {label} {props.required && <span className="text-rose-500">*</span>}
           </label>
         )}
@@ -30,12 +35,12 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
             id={selectId}
             ref={ref}
             className={cn(
-              'w-full h-10 px-3.5 rounded-lg border bg-white text-sm text-slate-900 transition-colors cursor-pointer appearance-none',
-              'focus:outline-hidden focus:ring-2 focus:ring-offset-1',
+              'w-full h-10 pl-3 pr-9 rounded-lg border bg-white text-sm text-slate-900 transition-colors duration-150 cursor-pointer appearance-none',
+              'focus:outline-hidden focus:ring-2',
               error
-                ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-200'
-                : 'border-slate-300 hover:border-slate-400 focus:border-blue-500 focus:ring-blue-100',
-              'disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed',
+                ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-500/15'
+                : 'border-slate-200 hover:border-slate-300 focus:border-blue-600 focus:ring-blue-600/15',
+              'disabled:bg-slate-50 disabled:text-slate-400 disabled:border-slate-200 disabled:cursor-not-allowed',
               className
             )}
             aria-invalid={Boolean(error)}
@@ -49,10 +54,8 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
                 ))
               : children}
           </select>
-          <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-slate-500">
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-            </svg>
+          <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400">
+            <ChevronDown className="w-4 h-4" />
           </div>
         </div>
         {error && <p className="text-xs font-medium text-rose-600">{error}</p>}
@@ -63,4 +66,3 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
 );
 
 Select.displayName = 'Select';
-

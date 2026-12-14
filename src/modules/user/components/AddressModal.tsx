@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { addressSchema, AddressFormData } from '../schemas/userSchemas';
 import { AddressDto } from '../types/user.types';
 
@@ -20,7 +21,7 @@ export const AddressModal: React.FC<AddressModalProps> = ({
   onClose,
   onSubmit,
   initialData,
-  isLoading,
+  isLoading = false,
 }) => {
   const {
     register,
@@ -30,8 +31,8 @@ export const AddressModal: React.FC<AddressModalProps> = ({
   } = useForm<AddressFormData>({
     resolver: zodResolver(addressSchema),
     defaultValues: {
-      recipientName: '',
-      phone: '',
+      receiverName: '',
+      receiverPhone: '',
       province: 'Hà Nội',
       district: '',
       ward: '',
@@ -43,18 +44,18 @@ export const AddressModal: React.FC<AddressModalProps> = ({
   useEffect(() => {
     if (initialData) {
       reset({
-        recipientName: initialData.recipientName,
-        phone: initialData.phone,
-        province: initialData.province,
-        district: initialData.district,
-        ward: initialData.ward,
-        detailAddress: initialData.detailAddress,
-        isDefault: initialData.isDefault,
+        receiverName: initialData.receiverName || initialData.recipientName || '',
+        receiverPhone: initialData.receiverPhone || initialData.phone || '',
+        province: initialData.province || 'Hà Nội',
+        district: initialData.district || '',
+        ward: initialData.ward || '',
+        detailAddress: initialData.detailAddress || '',
+        isDefault: Boolean(initialData.isDefault),
       });
     } else {
       reset({
-        recipientName: '',
-        phone: '',
+        receiverName: '',
+        receiverPhone: '',
         province: 'Hà Nội',
         district: '',
         ward: '',
@@ -62,30 +63,30 @@ export const AddressModal: React.FC<AddressModalProps> = ({
         isDefault: false,
       });
     }
-  }, [initialData, reset]);
+  }, [initialData, reset, isOpen]);
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={initialData ? 'Chỉnh sửa địa chỉ nhận hàng' : 'Thêm địa chỉ nhận hàng mới'}
-      description="Điền thông tin người nhận và địa chỉ giao sách chính xác"
+      title={initialData ? 'Sửa địa chỉ' : 'Thêm địa chỉ'}
+      maxWidth="md"
     >
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 pt-1">
+      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Input
-            label="Tên người nhận"
+            label="Người nhận"
             placeholder="Nguyễn Văn A"
             required
-            error={errors.recipientName?.message}
-            {...register('recipientName')}
+            error={errors.receiverName?.message}
+            {...register('receiverName')}
           />
           <Input
             label="Số điện thoại"
             placeholder="0988888888"
             required
-            error={errors.phone?.message}
-            {...register('phone')}
+            error={errors.receiverPhone?.message}
+            {...register('receiverPhone')}
           />
         </div>
 
@@ -114,35 +115,30 @@ export const AddressModal: React.FC<AddressModalProps> = ({
         </div>
 
         <Input
-          label="Địa chỉ chi tiết (Số nhà, tên đường, tòa nhà)"
-          placeholder="Số 12 ngõ 34 phố Xuân Thủy"
+          label="Địa chỉ chi tiết"
+          placeholder="Số nhà, tòa nhà, tên đường"
           required
           error={errors.detailAddress?.message}
           {...register('detailAddress')}
         />
 
-        <div className="flex items-center gap-2 pt-1">
-          <input
-            type="checkbox"
-            id="isDefault"
-            className="w-4 h-4 rounded-sm border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+        <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/50">
+          <Checkbox
+            label="Đặt làm địa chỉ mặc định"
+            description="Tự động chọn khi đặt hàng"
             {...register('isDefault')}
           />
-          <label htmlFor="isDefault" className="text-xs text-slate-700 font-medium cursor-pointer">
-            Đặt làm địa chỉ nhận hàng mặc định
-          </label>
         </div>
 
-        <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-100">
-          <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={isLoading}>
-            Hủy bỏ
+        <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+          <Button type="button" variant="outline" onClick={onClose} disabled={isLoading}>
+            Hủy
           </Button>
-          <Button type="submit" size="sm" isLoading={isLoading}>
-            {initialData ? 'Cập nhật địa chỉ' : 'Lưu địa chỉ'}
+          <Button type="submit" isLoading={isLoading}>
+            Lưu địa chỉ
           </Button>
         </div>
       </form>
     </Modal>
   );
 };
-

@@ -17,7 +17,11 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
     return (
       <div className="w-full space-y-1.5">
         {label && (
-          <label htmlFor={inputId} className="block text-xs font-semibold text-slate-700">
+          <label
+            htmlFor={inputId}
+            className="block text-xs font-semibold text-slate-700 truncate"
+            title={label}
+          >
             {label} {props.required && <span className="text-rose-500">*</span>}
           </label>
         )}
@@ -31,25 +35,25 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             id={inputId}
             ref={ref}
             className={cn(
-              'w-full h-10 px-3.5 rounded-lg border bg-white text-sm text-slate-900 transition-colors',
+              'w-full h-10 px-3 rounded-lg border bg-white text-sm text-slate-900 transition-colors duration-150',
               'placeholder:text-slate-400 placeholder:text-sm',
-              'focus:outline-hidden focus:ring-2 focus:ring-offset-1',
-              leftIcon && 'pl-10',
-              rightIcon && 'pr-10',
+              'focus:outline-hidden focus:ring-2',
+              leftIcon && 'pl-9',
+              rightIcon && 'pr-9',
               error
-                ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-200'
-                : 'border-slate-300 hover:border-slate-400 focus:border-blue-500 focus:ring-blue-100',
-              'disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed',
+                ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-500/15'
+                : 'border-slate-200 hover:border-slate-300 focus:border-blue-600 focus:ring-blue-600/15',
+              'disabled:bg-slate-50 disabled:text-slate-400 disabled:border-slate-200 disabled:cursor-not-allowed',
               className
             )}
             aria-invalid={Boolean(error)}
-            aria-describedby={error ? `${inputId}-error` : helperText ? `${inputId}-helper` : undefined}
+            aria-describedby={
+              error ? `${inputId}-error` : helperText ? `${inputId}-helper` : undefined
+            }
             {...props}
           />
           {rightIcon && (
-            <div className="absolute right-3 flex items-center text-slate-400">
-              {rightIcon}
-            </div>
+            <div className="absolute right-3 flex items-center text-slate-400">{rightIcon}</div>
           )}
         </div>
         {error && (

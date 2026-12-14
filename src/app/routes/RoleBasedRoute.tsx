@@ -2,7 +2,8 @@ import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuthStore, UserRole } from '@/modules/auth/store/useAuthStore';
 import { EmptyState } from '@/components/common/EmptyState';
-import { ShieldAlert } from 'lucide-react';
+import { Card } from '@/components/ui/Card';
+import { ShieldAlert, Loader2 } from 'lucide-react';
 
 export interface RoleBasedRouteProps {
   allowedRoles: UserRole[];
@@ -11,6 +12,7 @@ export interface RoleBasedRouteProps {
 
 export const RoleBasedRoute: React.FC<RoleBasedRouteProps> = ({ allowedRoles, children }) => {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const isLoading = useAuthStore((state) => state.isLoading);
   const user = useAuthStore((state) => state.user);
   const location = useLocation();
 
@@ -18,23 +20,37 @@ export const RoleBasedRoute: React.FC<RoleBasedRouteProps> = ({ allowedRoles, ch
     return <Navigate to={`/login?redirect=${encodeURIComponent(location.pathname)}`} replace />;
   }
 
-  // If user role is not authorized for this route (HTTP 403 Access Denied)
+  if (isLoading && !user) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+          <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+          <span>Đang kiểm tra phiên đăng nhập...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (user?.mustChangePassword) {
+    return <Navigate to={`/login?redirect=${encodeURIComponent(location.pathname)}`} replace />;
+  }
+
   if (!user || !allowedRoles.includes(user.role)) {
     return (
-      <div className="min-h-screen bg-slate-100 flex items-center justify-center p-6">
-        <div className="w-full max-w-md bg-white p-8 rounded-3xl border border-slate-200 shadow-xl">
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <Card className="w-full max-w-md p-6">
           <EmptyState
-            icon={<ShieldAlert className="w-10 h-10 text-rose-500 stroke-[1.5]" />}
-            title="Truy cập bị từ chối (403 Forbidden)"
-            description="Tài khoản của bạn không có đủ đặc quyền để truy cập vào khu vực quản trị này."
-            actionLabel="Về trang chủ BookHub"
+            icon={<ShieldAlert className="w-6 h-6 text-rose-600" />}
+            title="Không có quyền truy cập"
+            description="Tài khoản của bạn không có quyền mở trang này."
+            actionLabel="Về trang chủ"
             onAction={() => (window.location.href = '/')}
+            className="border-0 bg-transparent py-4"
           />
-        </div>
+        </Card>
       </div>
     );
   }
 
   return children;
 };
-

@@ -10,7 +10,6 @@ export interface OtpInputProps {
 
 export const OtpInput: React.FC<OtpInputProps> = ({ value, onChange, disabled, error }) => {
   const inputsRef = useRef<(HTMLInputElement | null)[]>([]);
-
   const digits = value.padEnd(6, ' ').slice(0, 6).split('');
 
   const handleChange = (index: number, e: React.ChangeEvent<HTMLInputElement>) => {
@@ -71,12 +70,12 @@ export const OtpInput: React.FC<OtpInputProps> = ({ value, onChange, disabled, e
             onKeyDown={(e) => handleKeyDown(index, e)}
             onPaste={handlePaste}
             className={cn(
-              'w-10 h-11 text-center text-lg font-bold rounded-xl border bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 transition-all select-none',
-              'focus:outline-hidden focus:ring-2 focus:ring-slate-950 focus:border-slate-950 dark:focus:ring-slate-200 dark:focus:border-slate-200',
+              'w-10 h-10 text-center text-base font-bold rounded-lg border bg-white text-slate-900 transition-colors duration-150 select-none',
+              'focus:outline-hidden focus:ring-2',
               error
-                ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-200'
-                : 'border-slate-200 hover:border-slate-300 dark:border-slate-800',
-              disabled && 'bg-slate-50 dark:bg-slate-800 text-slate-400 cursor-not-allowed'
+                ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-500/15'
+                : 'border-slate-200 hover:border-slate-300 focus:border-blue-600 focus:ring-blue-600/15',
+              disabled && 'bg-slate-50 text-slate-400 cursor-not-allowed'
             )}
             aria-label={`Ký tự OTP thứ ${index + 1}`}
           />
@@ -86,4 +85,3 @@ export const OtpInput: React.FC<OtpInputProps> = ({ value, onChange, disabled, e
     </div>
   );
 };
-
