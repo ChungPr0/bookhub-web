@@ -1,4 +1,5 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import { env } from '../config/env';
 import { ApiErrorResponse, ApiResponse } from '../types/api.types';
 import { tokenManager } from './tokenManager';
 
@@ -22,19 +23,23 @@ const processQueue = (error: unknown | null, token: string | null = null) => {
 };
 
 export const axiosClient = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || 'https://bookhubapi.tienchung.online/api/v1',
+  baseURL: env.apiBaseUrl,
   timeout: 15000,
   headers: {
     'Content-Type': 'application/json',
   },
 });
 
-// 1. Request Interceptor: Attach Bearer Token & X-Request-Id
+// 1. Request Interceptor: Attach Bearer Token, X-Request-Id & FormData Content-Type handling
 axiosClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     const accessToken = tokenManager.getAccessToken();
     if (accessToken && config.headers) {
       config.headers.Authorization = `Bearer ${accessToken}`;
+    }
+    // Let browser set multipart boundary automatically when sending FormData
+    if (config.data instanceof FormData && config.headers) {
+      delete config.headers['Content-Type'];
     }
     // Propagate or generate traceId for debugging
     if (!config.headers['X-Request-Id']) {
@@ -53,12 +58,16 @@ axiosClient.interceptors.response.use(
   async (error: AxiosError<ApiErrorResponse>) => {
     const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
 
-    // Avoid refresh loops on login or refresh endpoints
-    const isAuthRequest =
-      originalRequest?.url?.includes('/auth/login') ||
-      originalRequest?.url?.includes('/auth/refresh');
+    // Avoid refresh loops on public auth or logout endpoints
+    const reqUrl = originalRequest?.url || '';
+    const isAuthBypassRequest =
+      reqUrl.includes('/auth/login') ||
+      reqUrl.includes('/auth/refresh') ||
+      reqUrl.includes('/auth/logout') ||
+      reqUrl.includes('/auth/register') ||
+      reqUrl.includes('/auth/password/forgot');
 
-    if (error.response?.status === 401 && !originalRequest._retry && !isAuthRequest) {
+    if (error.response?.status === 401 && !originalRequest?._retry && !isAuthBypassRequest) {
       if (isRefreshing) {
         // Enqueue concurrent 401 requests while refresh is in-flight
         return new Promise<string>((resolve, reject) => {
@@ -87,7 +96,12 @@ axiosClient.interceptors.response.use(
         // Use raw axios call to bypass interceptor loop
         const refreshResponse = await axios.post<ApiResponse<{ accessToken: string; refreshToken: string }>>(
           `${axiosClient.defaults.baseURL}/auth/refresh`,
-          { refreshToken: currentRefreshToken }
+          { refreshToken: currentRefreshToken },
+          {
+            headers: {
+              'X-Request-Id': crypto.randomUUID(),
+            },
+          }
         );
 
         const { accessToken: newAccessToken, refreshToken: newRefreshToken } = refreshResponse.data.data;
