@@ -1,18 +1,23 @@
 import React, { useState } from 'react';
-import { CreditCard, Truck, Save } from 'lucide-react';
+import { CreditCard, Pencil, Truck, Save } from 'lucide-react';
 import {
   useAdminPaymentMethodsQuery,
   useUpdatePaymentMethodMutation,
   useAdminShippingConfigQuery,
   useUpdateShippingConfigMutation,
 } from '../../hooks/useAdminVoucherSettingsQueries';
-import { ShippingConfigDto } from '../../api/adminVoucherSettingsApi';
+import {
+  ShippingConfigDto,
+  UpdatePaymentMethodPayload,
+} from '../../api/adminVoucherSettingsApi';
+import { PaymentMethodDto } from '../../types/order.types';
 import { useAuthStore } from '@/modules/auth/store/useAuthStore';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { Modal } from '@/components/ui/Modal';
 import { Switch } from '@/components/ui/Switch';
 import { Skeleton } from '@/components/ui/Skeleton';
 
@@ -132,6 +137,79 @@ const ShippingConfigForm: React.FC<ShippingFormProps> = ({
   );
 };
 
+interface BankAccountFormProps {
+  method: PaymentMethodDto;
+  isPending: boolean;
+  onCancel: () => void;
+  onSave: (payload: UpdatePaymentMethodPayload) => void;
+}
+
+const BankAccountForm: React.FC<BankAccountFormProps> = ({
+  method,
+  isPending,
+  onCancel,
+  onSave,
+}) => {
+  const [bankName, setBankName] = useState(method.bankInfo?.bankName ?? '');
+  const [accountNumber, setAccountNumber] = useState(method.bankInfo?.accountNumber ?? '');
+  const [accountName, setAccountName] = useState(method.bankInfo?.accountName ?? '');
+  const [transferContentTemplate, setTransferContentTemplate] = useState(
+    method.bankInfo?.transferContentTemplate ?? 'BOOKHUB {orderCode}'
+  );
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onSave({
+      bankName: bankName.trim(),
+      accountNumber: accountNumber.trim(),
+      accountName: accountName.trim(),
+      transferContentTemplate: transferContentTemplate.trim(),
+    });
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <Input
+        label="Ngân hàng"
+        required
+        placeholder="VD: MB Bank, Vietcombank, Techcombank, BIDV..."
+        helperText="Nhập tên ngân hàng (MB Bank, Vietcombank, Techcombank, BIDV, ACB, TPBank, VPBank...) hoặc mã BIN 6 số để tạo mã VietQR chính xác."
+        value={bankName}
+        onChange={(e) => setBankName(e.target.value)}
+      />
+      <Input
+        label="Số tài khoản"
+        required
+        placeholder="Nhập số tài khoản nhận tiền"
+        value={accountNumber}
+        onChange={(e) => setAccountNumber(e.target.value)}
+      />
+      <Input
+        label="Chủ tài khoản"
+        required
+        placeholder="VD: NGUYEN VAN A"
+        value={accountName}
+        onChange={(e) => setAccountName(e.target.value)}
+      />
+      <Input
+        label="Mẫu nội dung chuyển khoản"
+        placeholder="BOOKHUB {orderCode}"
+        helperText="Dùng {orderCode} để hệ thống tự động điền mã đơn hàng."
+        value={transferContentTemplate}
+        onChange={(e) => setTransferContentTemplate(e.target.value)}
+      />
+      <div className="flex justify-end gap-2 pt-2">
+        <Button type="button" variant="outline" onClick={onCancel}>
+          Hủy
+        </Button>
+        <Button type="submit" isLoading={isPending} leftIcon={<Save className="w-4 h-4" />}>
+          Lưu tài khoản
+        </Button>
+      </div>
+    </form>
+  );
+};
+
 export const AdminSettingsPage: React.FC = () => {
   const user = useAuthStore((s) => s.user);
   const isAdmin = user?.role === 'ADMIN';
@@ -141,6 +219,7 @@ export const AdminSettingsPage: React.FC = () => {
 
   const updatePmMutation = useUpdatePaymentMethodMutation();
   const updateShipMutation = useUpdateShippingConfigMutation();
+  const [editingBankMethod, setEditingBankMethod] = useState<PaymentMethodDto | null>(null);
 
   return (
     <div className="space-y-6 pb-16">
@@ -188,18 +267,31 @@ export const AdminSettingsPage: React.FC = () => {
                 </div>
 
                 {isAdmin && (
-                  <Switch
-                    checked={pm.isActive}
-                    disabled={updatePmMutation.isPending}
-                    label={pm.isActive ? 'Đang bật' : 'Đang tắt'}
-                    ariaLabel={`Bật tắt phương thức ${pm.name}`}
-                    onChange={(checked) =>
-                      updatePmMutation.mutate({
-                        id: pm.id,
-                        payload: { isActive: checked },
-                      })
-                    }
-                  />
+                  <div className="flex items-center gap-3 shrink-0">
+                    {pm.code === 'BANK_TRANSFER' && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        leftIcon={<Pencil className="w-3.5 h-3.5" />}
+                        onClick={() => setEditingBankMethod(pm)}
+                      >
+                        Sửa tài khoản
+                      </Button>
+                    )}
+                    <Switch
+                      checked={pm.isActive}
+                      disabled={updatePmMutation.isPending}
+                      label={pm.isActive ? 'Đang bật' : 'Đang tắt'}
+                      ariaLabel={`Bật tắt phương thức ${pm.name}`}
+                      onChange={(checked) =>
+                        updatePmMutation.mutate({
+                          id: pm.id,
+                          payload: { isActive: checked },
+                        })
+                      }
+                    />
+                  </div>
                 )}
               </div>
             ))}
@@ -229,6 +321,27 @@ export const AdminSettingsPage: React.FC = () => {
           />
         )}
       </Card>
+      <Modal
+        isOpen={Boolean(editingBankMethod)}
+        onClose={() => setEditingBankMethod(null)}
+        title="Cập nhật tài khoản ngân hàng"
+        description="Thông tin này sẽ hiển thị cùng mã VietQR khi khách chọn thanh toán chuyển khoản."
+      >
+        {editingBankMethod && (
+          <BankAccountForm
+            key={editingBankMethod.id}
+            method={editingBankMethod}
+            isPending={updatePmMutation.isPending}
+            onCancel={() => setEditingBankMethod(null)}
+            onSave={(payload) => {
+              updatePmMutation.mutate(
+                { id: editingBankMethod.id, payload },
+                { onSuccess: () => setEditingBankMethod(null) }
+              );
+            }}
+          />
+        )}
+      </Modal>
     </div>
   );
 };

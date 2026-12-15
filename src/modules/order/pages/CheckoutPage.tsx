@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   MapPin,
   Tag,
@@ -16,7 +17,9 @@ import {
   QrCode,
   ShoppingBag,
   MessageSquare,
+  Loader2,
 } from 'lucide-react';
+import { orderApi } from '../api/orderApi';
 import { useCartQuery } from '@/modules/cart/hooks/useCartQueries';
 import { useUserAddressesQuery } from '@/modules/user/hooks/useUserQueries';
 import {
@@ -61,6 +64,7 @@ const renderPaymentMethodIcon = (code: PaymentMethodCode) => {
 
 export const CheckoutPage: React.FC = () => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   const [selectedAddressId, setSelectedAddressId] = useState<number | undefined>();
   const [selectedVoucherCode, setSelectedVoucherCode] = useState<string | null>(null);
@@ -74,6 +78,23 @@ export const CheckoutPage: React.FC = () => {
     instruction: BankTransferInstructionDto;
   } | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
+
+  // Tự động kiểm tra trạng thái thanh toán mỗi 3 giây khi đang mở QR chuyển khoản (SePay Webhook)
+  const { data: polledOrder } = useQuery({
+    queryKey: ['orders', 'poll', bankTransferModal?.orderCode],
+    queryFn: () => orderApi.getOrderDetail(bankTransferModal!.orderCode),
+    enabled: Boolean(bankTransferModal?.orderCode),
+    refetchInterval: (query) => (query.state.data?.paymentStatus === 'PAID' ? false : 3000),
+    refetchOnWindowFocus: true,
+  });
+
+  useEffect(() => {
+    if (bankTransferModal && polledOrder?.paymentStatus === 'PAID') {
+      toast.success('Đã nhận chuyển khoản thành công! Đơn hàng đã được xác nhận.');
+      queryClient.invalidateQueries({ queryKey: ['orders'] });
+      navigate(`/me/orders/${bankTransferModal.orderCode}`, { replace: true });
+    }
+  }, [bankTransferModal, polledOrder?.paymentStatus, navigate, queryClient]);
 
   // Queries
   const { data: cart, isLoading: isLoadingCart } = useCartQuery();
@@ -756,6 +777,11 @@ export const CheckoutPage: React.FC = () => {
                   )}
                 </button>
               </div>
+            </div>
+
+            <div className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-blue-50 border border-blue-100 text-blue-700 font-medium">
+              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              <span>Đang chờ xác nhận chuyển khoản tự động...</span>
             </div>
 
             <Button
