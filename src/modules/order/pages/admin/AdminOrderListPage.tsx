@@ -61,9 +61,9 @@ export const AdminOrderListPage: React.FC = () => {
   const orders = data?.items || [];
   const pageMetadata = data?.page;
   const attention = counts?.needsAttention;
+  const pendingCount = counts?.PENDING ?? 0;
 
-  const isBankTransferFilterActive =
-    status === 'PENDING' && paymentMethod === 'BANK_TRANSFER' && paymentStatus === 'UNPAID';
+  const isPendingBannerActive = status === 'PENDING' && !paymentMethod && !paymentStatus;
   const isRefundFilterActive = paymentStatus === 'REFUND_PENDING';
   const hasActiveFilters = Boolean(keyword.trim() || status || paymentStatus || paymentMethod);
 
@@ -89,44 +89,40 @@ export const AdminOrderListPage: React.FC = () => {
       />
 
       {/* Needs Attention Alerts */}
-      {attention && (attention.unpaidBankTransfer > 0 || attention.refundPending > 0) && (
+      {(pendingCount > 0 || (attention && attention.refundPending > 0)) && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {attention.unpaidBankTransfer > 0 && (
+          {pendingCount > 0 && (
             <button
               type="button"
               onClick={() => {
-                if (isBankTransferFilterActive) {
+                if (isPendingBannerActive) {
                   setStatus(undefined);
-                  setPaymentMethod(undefined);
-                  setPaymentStatus(undefined);
                 } else {
                   setStatus('PENDING');
-                  setPaymentMethod('BANK_TRANSFER');
-                  setPaymentStatus('UNPAID');
+                  setPaymentMethod(undefined);
+                  setPaymentStatus(undefined);
                 }
                 setPage(0);
               }}
               className={`flex items-center justify-between p-4 rounded-xl bg-amber-50 border text-amber-900 hover:bg-amber-100/80 transition-colors duration-150 cursor-pointer text-left ${
-                isBankTransferFilterActive
-                  ? 'border-amber-500 ring-2 ring-amber-200'
-                  : 'border-amber-200'
+                isPendingBannerActive ? 'border-amber-500 ring-2 ring-amber-200' : 'border-amber-200'
               }`}
             >
               <div className="flex items-center gap-2.5 text-xs">
                 <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
                 <div>
-                  <p className="font-bold">Đơn chuyển khoản chờ duyệt tiền</p>
+                  <p className="font-bold">Đơn hàng chờ xác nhận</p>
                   <p className="text-2xs text-amber-700">
-                    {isBankTransferFilterActive
-                      ? 'Đang lọc — bấm lại để bỏ lọc'
-                      : 'Bấm để lọc nhanh các đơn cần xác nhận'}
+                    {isPendingBannerActive
+                      ? 'Đang ở tab Chờ xác nhận — bấm lại để xem tất cả'
+                      : 'Bấm để chuyển nhanh sang tab Chờ xác nhận'}
                   </p>
                 </div>
               </div>
-              <span className="text-lg font-bold tabular-nums">{attention.unpaidBankTransfer}</span>
+              <span className="text-lg font-bold tabular-nums">{pendingCount}</span>
             </button>
           )}
-          {attention.refundPending > 0 && (
+          {attention && attention.refundPending > 0 && (
             <button
               type="button"
               onClick={() => {
