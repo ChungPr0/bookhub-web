@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '@/core/utils/cn';
 
@@ -31,6 +31,8 @@ export const Drawer: React.FC<DrawerProps> = ({
   footer,
   className,
 }) => {
+  const pointerDownOnBackdrop = useRef(false);
+
   useEffect(() => {
     if (!isOpen) return;
     const prevOverflow = document.body.style.overflow;
@@ -53,8 +55,14 @@ export const Drawer: React.FC<DrawerProps> = ({
     <div
       role="dialog"
       aria-modal="true"
+      onMouseDown={(e) => {
+        pointerDownOnBackdrop.current = e.target === e.currentTarget;
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (pointerDownOnBackdrop.current && e.target === e.currentTarget) {
+          onClose();
+        }
+        pointerDownOnBackdrop.current = false;
       }}
       className={cn(
         'fixed inset-0 z-50 flex bg-slate-900/40',

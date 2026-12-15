@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '@/core/utils/cn';
 
@@ -37,6 +37,8 @@ export const Modal: React.FC<ModalProps> = ({
   closeOnBackdrop = true,
   className,
 }) => {
+  const pointerDownOnBackdrop = useRef(false);
+
   useEffect(() => {
     if (!isOpen) return;
 
@@ -64,10 +66,14 @@ export const Modal: React.FC<ModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
+      onMouseDown={(e) => {
+        pointerDownOnBackdrop.current = e.target === e.currentTarget;
+      }}
       onClick={(e) => {
-        if (closeOnBackdrop && e.target === e.currentTarget) {
+        if (closeOnBackdrop && pointerDownOnBackdrop.current && e.target === e.currentTarget) {
           onClose();
         }
+        pointerDownOnBackdrop.current = false;
       }}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40"
     >

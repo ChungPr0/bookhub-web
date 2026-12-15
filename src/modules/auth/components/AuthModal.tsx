@@ -1,4 +1,4 @@
-import React, { useEffect, useCallback } from 'react';
+import React, { useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthModalStore } from '../store/useAuthModalStore';
 import { AuthCard } from './AuthCard';
@@ -11,6 +11,7 @@ export const AuthModal: React.FC = () => {
   const onSuccessCallback = useAuthModalStore((state) => state.onSuccessCallback);
   const closeModal = useAuthModalStore((state) => state.closeModal);
   const navigate = useNavigate();
+  const pointerDownOnBackdrop = useRef(false);
 
   const isForcedPasswordChange = mode === 'forced_change_password';
 
@@ -48,15 +49,21 @@ export const AuthModal: React.FC = () => {
     closeModal();
   };
 
+  const handleBackdropMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    pointerDownOnBackdrop.current = e.target === e.currentTarget;
+  };
+
   const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.target === e.currentTarget && !isForcedPasswordChange) {
+    if (pointerDownOnBackdrop.current && e.target === e.currentTarget && !isForcedPasswordChange) {
       closeModal();
     }
+    pointerDownOnBackdrop.current = false;
   };
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 overflow-y-auto"
+      onMouseDown={handleBackdropMouseDown}
       onClick={handleBackdropClick}
       role="dialog"
       aria-modal="true"
