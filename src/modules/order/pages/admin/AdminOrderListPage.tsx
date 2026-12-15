@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Search, Eye, AlertCircle } from 'lucide-react';
+import { Search, Eye, AlertCircle, X } from 'lucide-react';
 import {
   useAdminOrderListQuery,
   useAdminOrderStatusCountsQuery,
@@ -62,6 +62,19 @@ export const AdminOrderListPage: React.FC = () => {
   const pageMetadata = data?.page;
   const attention = counts?.needsAttention;
 
+  const isBankTransferFilterActive =
+    status === 'PENDING' && paymentMethod === 'BANK_TRANSFER' && paymentStatus === 'UNPAID';
+  const isRefundFilterActive = paymentStatus === 'REFUND_PENDING';
+  const hasActiveFilters = Boolean(keyword.trim() || status || paymentStatus || paymentMethod);
+
+  const resetAllFilters = () => {
+    setKeyword('');
+    setStatus(undefined);
+    setPaymentStatus(undefined);
+    setPaymentMethod(undefined);
+    setPage(0);
+  };
+
   const tabOptions: TabOption<OrderStatusTabKey>[] = STATUS_TABS.map((t) => ({
     key: t.key,
     label: t.label,
@@ -82,18 +95,32 @@ export const AdminOrderListPage: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                setPaymentMethod('BANK_TRANSFER');
-                setPaymentStatus('UNPAID');
-                setStatus(undefined);
+                if (isBankTransferFilterActive) {
+                  setStatus(undefined);
+                  setPaymentMethod(undefined);
+                  setPaymentStatus(undefined);
+                } else {
+                  setStatus('PENDING');
+                  setPaymentMethod('BANK_TRANSFER');
+                  setPaymentStatus('UNPAID');
+                }
                 setPage(0);
               }}
-              className="flex items-center justify-between p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 hover:bg-amber-100/80 transition-colors duration-150 cursor-pointer text-left"
+              className={`flex items-center justify-between p-4 rounded-xl bg-amber-50 border text-amber-900 hover:bg-amber-100/80 transition-colors duration-150 cursor-pointer text-left ${
+                isBankTransferFilterActive
+                  ? 'border-amber-500 ring-2 ring-amber-200'
+                  : 'border-amber-200'
+              }`}
             >
               <div className="flex items-center gap-2.5 text-xs">
                 <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
                 <div>
                   <p className="font-bold">Đơn chuyển khoản chờ duyệt tiền</p>
-                  <p className="text-2xs text-amber-700">Bấm để lọc nhanh các đơn cần xác nhận</p>
+                  <p className="text-2xs text-amber-700">
+                    {isBankTransferFilterActive
+                      ? 'Đang lọc — bấm lại để bỏ lọc'
+                      : 'Bấm để lọc nhanh các đơn cần xác nhận'}
+                  </p>
                 </div>
               </div>
               <span className="text-lg font-bold tabular-nums">{attention.unpaidBankTransfer}</span>
@@ -103,18 +130,28 @@ export const AdminOrderListPage: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                setPaymentStatus('REFUND_PENDING');
-                setPaymentMethod(undefined);
-                setStatus(undefined);
+                if (isRefundFilterActive) {
+                  setPaymentStatus(undefined);
+                } else {
+                  setPaymentStatus('REFUND_PENDING');
+                  setPaymentMethod(undefined);
+                  setStatus(undefined);
+                }
                 setPage(0);
               }}
-              className="flex items-center justify-between p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 hover:bg-rose-100/80 transition-colors duration-150 cursor-pointer text-left"
+              className={`flex items-center justify-between p-4 rounded-xl bg-rose-50 border text-rose-900 hover:bg-rose-100/80 transition-colors duration-150 cursor-pointer text-left ${
+                isRefundFilterActive ? 'border-rose-500 ring-2 ring-rose-200' : 'border-rose-200'
+              }`}
             >
               <div className="flex items-center gap-2.5 text-xs">
                 <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
                 <div>
                   <p className="font-bold">Đơn đang chờ hoàn tiền</p>
-                  <p className="text-2xs text-rose-700">Bấm để lọc nhanh các đơn chờ hoàn tiền</p>
+                  <p className="text-2xs text-rose-700">
+                    {isRefundFilterActive
+                      ? 'Đang lọc — bấm lại để bỏ lọc'
+                      : 'Bấm để lọc nhanh các đơn chờ hoàn tiền'}
+                  </p>
                 </div>
               </div>
               <span className="text-lg font-bold tabular-nums">{attention.refundPending}</span>
@@ -181,6 +218,17 @@ export const AdminOrderListPage: React.FC = () => {
             ]}
           />
         </div>
+
+        {hasActiveFilters && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={resetAllFilters}
+            leftIcon={<X className="w-4 h-4" />}
+          >
+            Xóa lọc
+          </Button>
+        )}
       </FilterBar>
 
       {/* Table */}
