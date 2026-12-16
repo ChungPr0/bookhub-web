@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Filter, RotateCcw, Star, X, SlidersHorizontal } from 'lucide-react';
 import {
   useBooksQuery,
+  useCatalogBaseFacetsQuery,
   useCategoryDetailQuery,
   useCategoryTreeQuery,
 } from '../hooks/useCatalogQueries';
@@ -39,10 +40,14 @@ const LANGUAGE_LABELS: Record<string, string> = {
   'VI-EN': 'Song ngữ Anh-Việt',
 };
 
+const DEFAULT_LANGUAGES = ['VI', 'EN'];
+
 const COVER_LABELS: Record<string, string> = {
   PAPERBACK: 'Bìa mềm',
   HARDCOVER: 'Bìa cứng',
 };
+
+const DEFAULT_COVER_TYPES: CoverType[] = ['PAPERBACK', 'HARDCOVER'];
 
 export const BookCatalogPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -87,6 +92,7 @@ export const BookCatalogPage: React.FC = () => {
   }, [searchParams]);
 
   const { data, isLoading } = useBooksQuery(filters);
+  const { data: baseFacets } = useCatalogBaseFacetsQuery();
   const { data: categories = [] } = useCategoryTreeQuery();
   const { data: categoryDetail } = useCategoryDetailQuery(filters.categorySlug);
 
@@ -140,6 +146,87 @@ export const BookCatalogPage: React.FC = () => {
   const books = data?.items || [];
   const pageMetadata = data?.page;
   const facets = data?.facets;
+
+  const priceRangeOptions = useMemo(() => {
+    const currentRanges = facets?.priceRanges;
+    if (currentRanges && currentRanges.length > 0) {
+      return currentRanges;
+    }
+    const fallbackRanges = baseFacets?.priceRanges;
+    if (fallbackRanges && fallbackRanges.length > 0) {
+      return fallbackRanges.map((r) => ({ ...r, count: 0 }));
+    }
+    return [];
+  }, [facets, baseFacets]);
+
+  const languageOptions = useMemo(() => {
+    const currentCounts = new Map<string, number>();
+    facets?.languages?.forEach((l) => currentCounts.set(l.value, l.count));
+
+    const orderedCodes: string[] = [];
+    const seen = new Set<string>();
+    const addCode = (code?: string) => {
+      if (!code || seen.has(code)) return;
+      seen.add(code);
+      orderedCodes.push(code);
+    };
+
+    DEFAULT_LANGUAGES.forEach(addCode);
+    baseFacets?.languages?.forEach((l) => addCode(l.value));
+    facets?.languages?.forEach((l) => addCode(l.value));
+    selectedLanguages.forEach(addCode);
+
+    const hasLanguageFilter = selectedLanguages.length > 0;
+    return orderedCodes.map((code) => {
+      const checked = selectedLanguages.includes(code);
+      const count = currentCounts.has(code)
+        ? currentCounts.get(code)
+        : hasLanguageFilter && !checked
+          ? undefined
+          : 0;
+      return {
+        value: code,
+        label: LANGUAGE_LABELS[code] || code,
+        count,
+      };
+    });
+  }, [facets, baseFacets, selectedLanguages]);
+
+  const coverTypeOptions = useMemo(() => {
+    const currentCounts = new Map<string, number>();
+    facets?.coverTypes?.forEach((ct) => currentCounts.set(ct.value, ct.count));
+
+    const orderedCodes: string[] = [];
+    const seen = new Set<string>();
+    const addCode = (code?: string) => {
+      if (!code || seen.has(code)) return;
+      seen.add(code);
+      orderedCodes.push(code);
+    };
+
+    DEFAULT_COVER_TYPES.forEach(addCode);
+    baseFacets?.coverTypes?.forEach((ct) => addCode(ct.value));
+    facets?.coverTypes?.forEach((ct) => addCode(ct.value));
+    if (filters.coverType) addCode(filters.coverType);
+
+    const hasCoverFilter = Boolean(filters.coverType);
+    return [
+      { label: 'Tất cả loại bìa', value: '' },
+      ...orderedCodes.map((code) => {
+        const baseLabel = COVER_LABELS[code] || code;
+        const isSelected = filters.coverType === code;
+        const count = currentCounts.has(code)
+          ? currentCounts.get(code)
+          : hasCoverFilter && !isSelected
+            ? undefined
+            : 0;
+        return {
+          label: count !== undefined ? `${baseLabel} (${count})` : baseLabel,
+          value: code,
+        };
+      }),
+    ];
+  }, [facets, baseFacets, filters.coverType]);
 
   const activeChips: Array<{ key: string; label: string; onRemove: () => void }> = [];
   if (filters.keyword) {
@@ -283,9 +370,9 @@ export const BookCatalogPage: React.FC = () => {
       {/* Price Filter */}
       <div className="space-y-2.5 pt-4 border-t border-slate-100">
         <label className="text-xs font-bold text-slate-800 block">Khoảng giá (₫)</label>
-        {facets?.priceRanges && facets.priceRanges.length > 0 && (
+        {priceRangeOptions.length > 0 && (
           <div className="space-y-1">
-            {facets.priceRanges.map((range, idx) => {
+            {priceRangeOptions.map((range, idx) => {
               const isSelected =
                 filters.priceFrom === (range.from ?? undefined) &&
                 filters.priceTo === (range.to ?? undefined);
@@ -348,22 +435,24 @@ export const BookCatalogPage: React.FC = () => {
       </div>
 
       {/* Languages Facet */}
-      {facets?.languages && facets.languages.length > 0 && (
+      {languageOptions.length > 0 && (
         <div className="space-y-2.5 pt-4 border-t border-slate-100">
           <label className="text-xs font-bold text-slate-800 block">Ngôn ngữ</label>
           <div className="space-y-2">
-            {facets.languages.map((lang) => {
+            {languageOptions.map((lang) => {
               const checked = selectedLanguages.includes(lang.value);
               return (
                 <div key={lang.value} className="flex items-center justify-between gap-2">
                   <Checkbox
                     checked={checked}
                     onChange={() => toggleLanguage(lang.value)}
-                    label={LANGUAGE_LABELS[lang.value] || lang.value}
+                    label={lang.label}
                   />
-                  <span className="text-3xs text-slate-400 tabular-nums shrink-0">
-                    ({lang.count})
-                  </span>
+                  {lang.count !== undefined && (
+                    <span className="text-3xs text-slate-400 tabular-nums shrink-0">
+                      ({lang.count})
+                    </span>
+                  )}
                 </div>
               );
             })}
@@ -377,18 +466,7 @@ export const BookCatalogPage: React.FC = () => {
           label="Hình thức bìa"
           value={filters.coverType || ''}
           onChange={(e) => updateFilters({ coverType: (e.target.value as CoverType) || undefined })}
-          options={[
-            { label: 'Tất cả loại bìa', value: '' },
-            ...(facets?.coverTypes && facets.coverTypes.length > 0
-              ? facets.coverTypes.map((ct) => ({
-                  label: `${COVER_LABELS[ct.value] || ct.value} (${ct.count})`,
-                  value: ct.value,
-                }))
-              : [
-                  { label: 'Bìa mềm', value: 'PAPERBACK' },
-                  { label: 'Bìa cứng', value: 'HARDCOVER' },
-                ]),
-          ]}
+          options={coverTypeOptions}
         />
       </div>
 

@@ -35,6 +35,17 @@ export const useBooksQuery = (params: BookFilterParams) => {
   });
 };
 
+export const useCatalogBaseFacetsQuery = () => {
+  return useQuery({
+    queryKey: ['books', 'base-facets'],
+    queryFn: async () => {
+      const res = await catalogApi.getBooks({ page: 0, size: 1 });
+      return res.facets;
+    },
+    staleTime: 15 * 60 * 1000,
+  });
+};
+
 export const useBookDetailQuery = (slug?: string) => {
   return useQuery({
     queryKey: ['books', 'detail', slug],

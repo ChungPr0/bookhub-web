@@ -39,6 +39,8 @@
   html {
     font-family: var(--font-sans);
     color-scheme: light;
+    background-color: #f8fafc;
+    scrollbar-gutter: stable;
   }
 
   body {
