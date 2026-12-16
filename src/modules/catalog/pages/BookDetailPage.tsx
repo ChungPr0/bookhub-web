@@ -51,8 +51,10 @@ const LANGUAGE_LABELS: Record<string, string> = {
   JA: 'Tiếng Nhật',
   JP: 'Tiếng Nhật',
   CN: 'Tiếng Trung',
+  ZH: 'Tiếng Trung',
   KR: 'Tiếng Hàn',
   FR: 'Tiếng Pháp',
+  DE: 'Tiếng Đức',
   'VI-EN': 'Song ngữ Anh-Việt',
 };
 

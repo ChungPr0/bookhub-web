@@ -31,6 +31,18 @@ import { cn } from '@/core/utils/cn';
 
 const CURRENT_YEAR = new Date().getFullYear();
 
+const PRESET_LANGUAGE_OPTIONS = [
+  { label: 'Tiếng Việt', value: 'VI' },
+  { label: 'Tiếng Anh', value: 'EN' },
+  { label: 'Tiếng Trung', value: 'CN' },
+  { label: 'Tiếng Nhật', value: 'JA' },
+  { label: 'Tiếng Hàn', value: 'KR' },
+  { label: 'Tiếng Pháp', value: 'FR' },
+  { label: 'Tiếng Đức', value: 'DE' },
+  { label: 'Song ngữ Anh-Việt', value: 'VI-EN' },
+];
+const CUSTOM_LANGUAGE_VALUE = '__CUSTOM__';
+
 function flattenCategoryOptions(
   nodes: AdminCategoryTreeDto[],
   level = 0
@@ -82,7 +94,12 @@ const BookFormInner: React.FC<BookFormInnerProps> = ({
   const [publicationYear, setPublicationYear] = useState(
     String(initial?.publicationYear ?? CURRENT_YEAR)
   );
-  const [language, setLanguage] = useState(initial?.language || 'VI');
+  const initialLang = initial?.language?.trim() || 'VI';
+  const isInitialPresetLang = PRESET_LANGUAGE_OPTIONS.some((opt) => opt.value === initialLang);
+  const [languageSelect, setLanguageSelect] = useState(
+    isInitialPresetLang ? initialLang : CUSTOM_LANGUAGE_VALUE
+  );
+  const [customLanguage, setCustomLanguage] = useState(isInitialPresetLang ? '' : initialLang);
   const [pageCount, setPageCount] = useState(String(initial?.pageCount ?? 200));
   const [coverType, setCoverType] = useState<CoverType>(initial?.coverType || 'PAPERBACK');
   const [dimensions, setDimensions] = useState(initial?.dimensions || '13 x 20.5 cm');
@@ -179,6 +196,13 @@ const BookFormInner: React.FC<BookFormInnerProps> = ({
       return;
     }
 
+    const resolvedLanguage =
+      languageSelect === CUSTOM_LANGUAGE_VALUE ? customLanguage.trim() : languageSelect;
+    if (!resolvedLanguage) {
+      setFormError('Vui lòng nhập ngôn ngữ của sách.');
+      return;
+    }
+
     setFormError('');
     const payload: CreateBookPayload = {
       isbn: isbn.trim() || undefined,
@@ -188,7 +212,7 @@ const BookFormInner: React.FC<BookFormInnerProps> = ({
       publisherId: Number(publisherId),
       translator: translator.trim() || undefined,
       publicationYear: publicationYear ? Number(publicationYear) : undefined,
-      language: language.trim() || 'VI',
+      language: resolvedLanguage,
       pageCount: pageCount ? Number(pageCount) : undefined,
       coverType,
       dimensions: dimensions.trim() || undefined,
@@ -365,15 +389,23 @@ const BookFormInner: React.FC<BookFormInnerProps> = ({
           />
           <Select
             label="Ngôn ngữ"
-            value={language}
-            onChange={(e) => setLanguage(e.target.value)}
+            value={languageSelect}
+            onChange={(e) => setLanguageSelect(e.target.value)}
             options={[
-              { label: 'Tiếng Việt', value: 'VI' },
-              { label: 'Tiếng Anh', value: 'EN' },
-              { label: 'Tiếng Nhật', value: 'JA' },
-              { label: 'Song ngữ Anh-Việt', value: 'VI-EN' },
+              ...PRESET_LANGUAGE_OPTIONS,
+              { label: 'Khác', value: CUSTOM_LANGUAGE_VALUE },
             ]}
           />
+          {languageSelect === CUSTOM_LANGUAGE_VALUE && (
+            <Input
+              label="Nhập ngôn ngữ khác"
+              placeholder="VD: Tiếng Tây Ban Nha, Tiếng Nga..."
+              value={customLanguage}
+              onChange={(e) => setCustomLanguage(e.target.value)}
+              maxLength={50}
+              required
+            />
+          )}
           <Select
             label="Hình thức bìa"
             value={coverType}
