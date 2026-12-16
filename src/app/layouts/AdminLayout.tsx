@@ -283,12 +283,17 @@ export const AdminLayout: React.FC = () => {
         )}
       >
         {/* Brand Header */}
-        <div className="h-16 flex items-center justify-between px-3.5 border-b border-slate-200 shrink-0">
-          <Link to="/admin/dashboard" className="flex items-center gap-2.5 overflow-hidden">
-            <div className="w-9 h-9 bg-blue-600 text-white rounded-lg flex items-center justify-center shrink-0">
-              <BookOpen className="w-5 h-5" />
-            </div>
-            {!isSidebarCollapsed && (
+        <div
+          className={cn(
+            'h-16 flex items-center border-b border-slate-200 shrink-0',
+            isSidebarCollapsed ? 'justify-center px-0' : 'justify-between px-3.5'
+          )}
+        >
+          {!isSidebarCollapsed && (
+            <Link to="/admin/dashboard" className="flex items-center gap-2.5 overflow-hidden">
+              <div className="w-9 h-9 bg-blue-600 text-white rounded-lg flex items-center justify-center shrink-0">
+                <BookOpen className="w-5 h-5" />
+              </div>
               <div className="truncate">
                 <span className="font-bold text-base text-slate-900 leading-none block">
                   BookHub
@@ -297,14 +302,15 @@ export const AdminLayout: React.FC = () => {
                   Quản trị
                 </span>
               </div>
-            )}
-          </Link>
+            </Link>
+          )}
 
           <Button
             variant="ghost"
             size="icon-sm"
             onClick={() => setIsSidebarCollapsed((prev) => !prev)}
             aria-label={isSidebarCollapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
+            title={isSidebarCollapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
           >
             {isSidebarCollapsed ? (
               <ChevronRight className="w-4 h-4" />
